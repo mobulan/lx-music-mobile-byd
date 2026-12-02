@@ -14,11 +14,21 @@ export default memo(() => {
   const t = useI18n()
   const isShowBluetoothFullLyric = useSettingValue('player.isShowBluetoothFullLyric')
   const setShowBluetoothFullLyric = async(isShowBluetoothFullLyric: boolean) => {
-    if (isShowBluetoothFullLyric) await remoteLyricTip()
-    updateSetting({ 'player.isShowBluetoothFullLyric': isShowBluetoothFullLyric })
-    if (isShowBluetoothFullLyric && playerState.musicInfo.lrc) {
+    if (isShowBluetoothFullLyric) {
+      await remoteLyricTip()
+      updateSetting({
+        'player.isFixedNotificationTitle': false,
+        'player.isShowBluetoothFullLyric': true,
+      })
+      if (playerState.musicInfo.lrc) {
+        void updateNowPlayingTitles({
+          lyric: playerState.musicInfo.lrc,
+        })
+      }
+    } else {
+      updateSetting({ 'player.isShowBluetoothFullLyric': false })
       void updateNowPlayingTitles({
-        lyric: playerState.musicInfo.lrc,
+        lyric: '',
       })
     }
   }

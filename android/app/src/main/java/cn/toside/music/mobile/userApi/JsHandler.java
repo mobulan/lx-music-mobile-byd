@@ -11,15 +11,23 @@ import java.util.Objects;
 
 public class JsHandler extends Handler {
   private final UtilsEvent utilsEvent;
+  private final String apiId;
 
-  JsHandler(Looper looper, UtilsEvent utilsEvent) {
+  JsHandler(Looper looper, UtilsEvent utilsEvent, String apiId) {
     super(looper);
     this.utilsEvent = utilsEvent;
+    this.apiId = apiId;
+  }
+
+  private WritableMap baseParams(String action) {
+    WritableMap params = Arguments.createMap();
+    params.putString("action", action);
+    params.putString("apiId", this.apiId);
+    return params;
   }
 
   private void sendInitFailedEvent(String errorMessage) {
-    WritableMap params = Arguments.createMap();
-    params.putString("action", "init");
+    WritableMap params = baseParams("init");
     params.putString("errorMessage", errorMessage);
     params.putString("data", "{ \"info\": null, \"status\": false, \"errorMessage\": \"Create JavaScript Env Failed\" }");
     this.utilsEvent.sendEvent(utilsEvent.API_ACTION, params);
@@ -27,16 +35,14 @@ public class JsHandler extends Handler {
   }
 
   private void sendLogEvent(Object[] data) {
-    WritableMap params = Arguments.createMap();
-    params.putString("action", "log");
+    WritableMap params = baseParams("log");
     params.putString("type", (String) data[0]);
     params.putString("log", (String) data[1]);
     this.utilsEvent.sendEvent(utilsEvent.API_ACTION, params);
   }
 
   private void sendActionEvent(String action, String data) {
-    WritableMap params = Arguments.createMap();
-    params.putString("action", action);
+    WritableMap params = baseParams(action);
     params.putString("data", data);
     this.utilsEvent.sendEvent(utilsEvent.API_ACTION, params);
   }

@@ -8,7 +8,7 @@ import { useSettingValue } from '@/store/setting/hook'
 
 import CheckBoxItem from '../../components/CheckBoxItem'
 import { showRemoteLyric } from '@/core/desktopLyric'
-import { setLastLyric } from '@/core/player/playInfo'
+import { setLastLyric, setLastLyricNext } from '@/core/player/playInfo'
 import { updateNowPlayingTitles } from '@/plugins/player/utils'
 import playerState from '@/store/player/state'
 
@@ -18,15 +18,21 @@ export default memo(() => {
   const setShowBluetoothLyric = async(isShowBluetoothLyric: boolean) => {
     if (isShowBluetoothLyric) {
       await remoteLyricTip()
-    }
-    updateSetting({ 'player.isShowBluetoothLyric': isShowBluetoothLyric })
-    void showRemoteLyric(isShowBluetoothLyric)
-    if (!isShowBluetoothLyric) {
+      updateSetting({
+        'player.isFixedNotificationTitle': false,
+        'player.isShowBluetoothLyric': true,
+      })
+      void showRemoteLyric(true)
+    } else {
+      updateSetting({ 'player.isShowBluetoothLyric': false })
+      void showRemoteLyric(false)
       setLastLyric()
+      setLastLyricNext()
       void updateNowPlayingTitles({
         title: playerState.musicInfo.name,
         artist: playerState.musicInfo.singer ?? '',
         album: playerState.musicInfo.album ?? '',
+        lyric: '',
       })
     }
   }

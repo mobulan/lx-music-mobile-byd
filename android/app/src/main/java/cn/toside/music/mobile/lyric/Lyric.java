@@ -128,7 +128,15 @@ public class Lyric extends LyricPlayer {
     this.pause();
   }
 
-  private void setCurrentLyric(String lyric, ArrayList<String> extendedLyrics) {
+  private String getLineText(int lineNum) {
+    if (lineNum < 0 || lineNum >= lines.size()) return "";
+    Object line = lines.get(lineNum);
+    if (line == null) return "";
+    Object text = ((HashMap) line).get("text");
+    return text == null ? "" : String.valueOf(text);
+  }
+
+  private void setCurrentLyric(String lyric, ArrayList<String> extendedLyrics, String prevLyric, String nextLyric) {
     if (isShowLyricView && !isScreenOff && lyricView != null) {
       lyricView.setLyric(lyric, extendedLyrics);
     }
@@ -136,6 +144,8 @@ public class Lyric extends LyricPlayer {
       WritableMap params = Arguments.createMap();
       params.putString("text", lyric);
       params.putArray("extendedLyrics", Arguments.makeNativeArray(extendedLyrics));
+      params.putString("prevLyric", prevLyric == null ? "" : prevLyric);
+      params.putString("nextLyric", nextLyric == null ? "" : nextLyric);
       lyricEvent.sendEvent(lyricEvent.LYRIC_Line_PLAY, params);
     }
   }
@@ -144,11 +154,11 @@ public class Lyric extends LyricPlayer {
     if (lineNum >= 0 && lineNum < lines.size()) {
       HashMap line = (HashMap) lines.get(lineNum);
       if (line != null) {
-        setCurrentLyric((String) line.get("text"), (ArrayList<String>) line.get("extendedLyrics"));
+        setCurrentLyric((String) line.get("text"), (ArrayList<String>) line.get("extendedLyrics"), getLineText(lineNum - 1), getLineText(lineNum + 1));
         return;
       }
     }
-    setCurrentLyric("", new ArrayList<>(0));
+    setCurrentLyric("", new ArrayList<>(0), "", "");
   }
 
   public void setSendLyricTextEvent(boolean isSend) {

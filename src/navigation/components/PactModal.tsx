@@ -37,6 +37,7 @@ const Content = () => {
       <ScrollView style={styles.content} keyboardShouldPersistTaps={'always'}>
         {!settingState.setting['common.isAgreePact'] && <Text selectable style={styles.bold} >在使用本软件前，你（使用者）需签署本协议才可继续使用！{'\n'}</Text>}
         <Text selectable style={styles.text} >本项目基于 <Text onPress={openLicensePage} style={textLinkStyle}>Apache License 2.0</Text> 许可证发行，以下协议是对于 Apache License 2.0 的补充，如有冲突，以以下协议为准。{'\n'}</Text>
+        <Text selectable style={styles.text} >车机适配说明：本版本基于开源项目 lyswhut/lx-music-mobile 重构，比亚迪车机语音及系统兼容部分参考开源项目 XuMaoyin/ddmusic，并新增状态栏/三七分屏小窗固定歌名与歌手选项。{'\n'}</Text>
         <Text selectable style={styles.text} >词语约定：本协议中的“本项目”指 LX Music（洛雪音乐）移动版项目；“使用者”指签署本协议的使用者；“官方音乐平台”指对本项目内置的包括酷我、酷狗、咪咕等音乐源的官方平台统称；“版权数据”指包括但不限于图像、音频、名字等在内的他人拥有所属版权的数据。{'\n'}</Text>
         <Text selectable style={styles.bold} >一、数据来源{'\n'}</Text>
         <Text selectable style={styles.text} >1.1 本项目的数据来源原理是从各官方音乐平台的公开服务器中拉取数据（与未登录状态在官方平台 APP 获取的数据相同），经过对数据简单地筛选与合并后进行展示，因此本项目不对数据的准确性负责。{'\n'}</Text>

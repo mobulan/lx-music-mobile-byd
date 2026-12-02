@@ -8,6 +8,9 @@ import IsEnableAudioOffload from './IsEnableAudioOffload'
 import IsAutoCleanPlayedList from './IsAutoCleanPlayedList'
 import IsShowBluetoothLyric from './IsShowBluetoothLyric'
 import IsShowBluetoothFullLyric from './IsShowBluetoothFullLyric'
+import IsFixedNotificationTitle from './IsFixedNotificationTitle'
+import IsShowVoiceTip from './IsShowVoiceTip'
+import Equalizer from './Equalizer'
 import IsShowNotificationImage from './IsShowNotificationImage'
 import IsShowLyricTranslation from './IsShowLyricTranslation'
 import IsShowLyricRoma from './IsShowLyricRoma'
@@ -25,12 +28,15 @@ export default memo(() => {
       <IsAutoCleanPlayedList />
       <IsHandleAudioFocus />
       <IsEnableAudioOffload />
+      <IsFixedNotificationTitle />
       <IsShowBluetoothLyric />
       <IsShowBluetoothFullLyric />
+      <IsShowVoiceTip />
       <IsShowNotificationImage />
       <IsShowLyricTranslation />
       <IsShowLyricRoma />
       <IsS2T />
+      <Equalizer />
       <MaxCache />
       <PlayHighQuality />
     </Section>

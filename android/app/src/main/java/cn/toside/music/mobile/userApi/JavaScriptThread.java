@@ -16,8 +16,8 @@ public class JavaScriptThread extends HandlerThread {
   private final ReactApplicationContext reactContext;
   private final Bundle scriptInfo;
 
-  JavaScriptThread(ReactApplicationContext context, Bundle info) {
-    super("JavaScriptThread");
+  JavaScriptThread(ReactApplicationContext context, Bundle info, String apiId) {
+    super("JavaScriptThread-" + (apiId == null ? "default" : apiId));
     this.reactContext = context;
     this.scriptInfo = info;
   }

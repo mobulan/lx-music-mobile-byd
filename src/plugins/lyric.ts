@@ -98,6 +98,17 @@ export const pause = () => {
   lrcTools.lrc!.pause()
 }
 
+export const getAdjacentLyricLines = () => {
+  const lines = lrcTools.currentLines
+  const line = lrcTools.currentLineData.line
+  const getText = (idx: number) => (idx >= 0 && idx < lines.length ? (lines[idx]?.text ?? '') : '')
+  return {
+    prev: getText(line - 1),
+    current: getText(line),
+    next: getText(line + 1),
+  }
+}
+
 // on lyric play hook
 export const useLrcPlay = (autoUpdate = true) => {
   const [lrcInfo, setLrcInfo] = useState(lrcTools.currentLineData)

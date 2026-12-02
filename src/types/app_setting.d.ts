@@ -192,6 +192,11 @@ declare global {
       'player.isS2t': boolean
 
       /**
+       * 状态栏/车机小窗固定显示歌名与歌手（不被歌词替换）
+       */
+      'player.isFixedNotificationTitle': boolean
+
+      /**
        * 是否启用蓝牙歌词
        */
       'player.isShowBluetoothLyric': boolean
@@ -200,6 +205,26 @@ declare global {
        * 是否启用蓝牙完整歌词
        */
       'player.isShowBluetoothFullLyric': boolean
+
+      /**
+       * 是否显示车机语音提示
+       */
+      'player.isShowVoiceTip': boolean
+
+      /**
+       * 是否启用10段均衡器音效
+       */
+      'player.equalizerEnabled': boolean
+
+      /**
+       * 均衡器预设ID
+       */
+      'player.equalizerPreset': string
+
+      /**
+       * 均衡器10段增益(dB)
+       */
+      'player.equalizerBands': number[]
 
       /**
        * 播放详情页-是否缩放当前播放的歌词行

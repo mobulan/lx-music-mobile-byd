@@ -7,6 +7,18 @@ import { isTempId, isEmpty } from './utils'
 import { exitApp } from '@/core/common'
 import { getCurrentTrackId } from './playList'
 import { pause, play, playNext, playPrev } from '@/core/player/player'
+import { reportVoiceState } from '@/utils/nativeModules/voice'
+import playerState from '@/store/player/state'
+
+const reportVoiceTrack = (isPlaying: boolean) => {
+  try {
+    const title = playerState.musicInfo.name
+    if (!title) return
+    reportVoiceState(isPlaying, String(title), String(playerState.musicInfo.singer ?? ''))
+  } catch (err: any) {
+    console.log('reportVoiceTrack error:', err?.message)
+  }
+}
 
 let isInitialized = false
 
@@ -89,10 +101,12 @@ const registerPlaybackService = async() => {
       case TPState.Paused:
         global.app_event.playerPause()
         global.app_event.pause()
+        reportVoiceTrack(false)
         break
       case TPState.Playing:
         global.app_event.playerPlaying()
         global.app_event.play()
+        reportVoiceTrack(true)
         break
       case TPState.Buffering:
         global.app_event.pause()

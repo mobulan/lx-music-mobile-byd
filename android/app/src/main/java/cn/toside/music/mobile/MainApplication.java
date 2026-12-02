@@ -1,5 +1,9 @@
 package cn.toside.music.mobile;
 
+import android.content.Intent;
+import android.content.IntentFilter;
+import android.os.Handler;
+import android.os.Looper;
 import com.facebook.react.PackageList;
 import com.facebook.react.flipper.ReactNativeFlipper;
 import com.reactnativenavigation.NavigationApplication;
@@ -11,9 +15,14 @@ import java.util.List;
 
 import cn.toside.music.mobile.cache.CachePackage;
 import cn.toside.music.mobile.crypto.CryptoPackage;
+import cn.toside.music.mobile.eq.EqPackage;
+import cn.toside.music.mobile.lanImport.LanImportPackage;
 import cn.toside.music.mobile.lyric.LyricPackage;
 import cn.toside.music.mobile.userApi.UserApiPackage;
 import cn.toside.music.mobile.utils.UtilsPackage;
+import cn.toside.music.mobile.voice.VoicePackage;
+import cn.toside.music.mobile.voice.VoiceRegistrar;
+import cn.toside.music.mobile.voice.VoiceWakeReceiver;
 
 public class MainApplication extends NavigationApplication {
 
@@ -35,6 +44,9 @@ public class MainApplication extends NavigationApplication {
           packages.add(new UtilsPackage());
           packages.add(new CryptoPackage());
           packages.add(new UserApiPackage());
+          packages.add(new LanImportPackage());
+          packages.add(new VoicePackage());
+          packages.add(new EqPackage());
           return packages;
         }
 
@@ -67,6 +79,19 @@ public class MainApplication extends NavigationApplication {
       // If you opted-in for the New Architecture, we load the native entry point for this app.
       DefaultNewArchitectureEntryPoint.load();
     }
+    VoiceRegistrar.register(this);
+    IntentFilter wakeFilter = new IntentFilter();
+    wakeFilter.addAction(Intent.ACTION_SCREEN_ON);
+    wakeFilter.addAction(Intent.ACTION_USER_PRESENT);
+    registerReceiver(new VoiceWakeReceiver(), wakeFilter);
+    final Handler voiceHandler = new Handler(Looper.getMainLooper());
+    voiceHandler.postDelayed(new Runnable() {
+      @Override
+      public void run() {
+        VoiceRegistrar.register(MainApplication.this);
+        voiceHandler.postDelayed(this, 300000L);
+      }
+    }, 300000L);
     ReactNativeFlipper.initializeFlipper(this, getReactNativeHost().getReactInstanceManager());
   }
 }

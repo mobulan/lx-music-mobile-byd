@@ -229,11 +229,11 @@ export const onPositionChange = (handler: (position: { x: number, y: number }) =
   }
 }
 
-export const onLyricLinePlay = (handler: (lineInfo: { text: string, extendedLyrics: string[] }) => void): () => void => {
+export const onLyricLinePlay = (handler: (lineInfo: { text: string, extendedLyrics: string[], prevLyric?: string, nextLyric?: string }) => void): () => void => {
   // eslint-disable-next-line @typescript-eslint/no-unsafe-argument
   const eventEmitter = new NativeEventEmitter(LyricModule)
   const eventListener = eventEmitter.addListener('lyric-line-play', event => {
-    handler(event as { text: string, extendedLyrics: string[] })
+    handler(event as { text: string, extendedLyrics: string[], prevLyric?: string, nextLyric?: string })
   })
 
   return () => {

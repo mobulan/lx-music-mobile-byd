@@ -1,10 +1,17 @@
+import { ToastAndroid } from 'react-native'
 import { decodeName, toNewMusicInfo } from '@/utils'
 import { dataVerify, qualityFilter } from './utils'
 import playerState from '@/store/player/state'
+import settingState from '@/store/setting/state'
 import { LIST_IDS } from '@/config/constant'
-import { playNext } from '@/core/player/player'
+import { playList, playNext } from '@/core/player/player'
 import { getOtherSource } from '@/core/music/utils'
 import { addTempPlayList } from '@/core/player/tempPlayList'
+import { setTempList } from '@/core/list'
+import { getSearchSetting } from '@/utils/data'
+import { search } from '@/core/search/music'
+import { setSearchText } from '@/core/search/search'
+import { setNavActiveId } from '@/core/common'
 
 // const handleSearchMusic = ({ paths, data: params }) => {
 //   let text
@@ -169,7 +176,6 @@ const searchMusic = async(name, singer, albumName, interval) => {
   })
 }
 const handleSearchPlayMusic = async({ paths, data }) => {
-  // console.log(paths, data)
   let info
   if (paths.length) {
     let name = paths[0].trim()
@@ -182,20 +188,55 @@ const handleSearchPlayMusic = async({ paths, data }) => {
   } else info = data
   info = verifyInfo(info)
   if (!info.name) return
-  const musicList = await searchMusic(info.name, info.singer || '', info.albumName || '', info.interval || null)
-  if (musicList.length) {
-    console.log('find music:', musicList)
-    const musicInfo = musicList[0]
-    const isPlaying = !!playerState.playMusicInfo.musicInfo
-    if (info.playLater) {
-      addTempPlayList([{ listId: LIST_IDS.PLAY_LATER, musicInfo }])
-    } else {
-      addTempPlayList([{ listId: LIST_IDS.PLAY_LATER, musicInfo, isTop: true }])
-      if (isPlaying) playNext()
-    }
+
+  const initListId = playerState.playInfo.playerListId
+  const initMusicId = playerState.playMusicInfo.musicInfo?.id
+
+  let musicList = await searchMusic(info.name, info.singer || '', info.albumName || '', info.interval || null)
+  if (!musicList.length) {
+    const query = `${info.name} ${info.singer || ''}`.trim()
+    const searchSetting = await getSearchSetting()
+    const fallbackList = await Promise.race([
+      search(query, 1, searchSetting.source).catch(() => []),
+      new Promise(resolve => setTimeout(() => resolve([]), 10000)),
+    ])
+    console.log('fallback search:', query, searchSetting.source, fallbackList.length)
+    if (fallbackList.length) musicList = fallbackList
   } else {
-    console.log('msuic not found:', info)
+    console.log('find music:', musicList)
   }
+
+  const musicInfo = musicList[0] ?? null
+  if (!musicInfo) {
+    console.log('msuic not found:', info)
+    if (settingState.setting['player.isShowVoiceTip']) {
+      ToastAndroid.show(`未找到: ${info.name}`, ToastAndroid.LONG)
+    }
+    return
+  }
+
+  // Cancel if user manually switched tracks during search
+  const curListId = playerState.playInfo.playerListId
+  const curMusicId = playerState.playMusicInfo.musicInfo?.id
+  if (initMusicId && (curListId !== initListId || curMusicId !== initMusicId)) {
+    if (settingState.setting['player.isShowVoiceTip']) {
+      ToastAndroid.show('检测到你已切换播放，语音点歌已取消', ToastAndroid.LONG)
+    }
+    return
+  }
+
+  if (settingState.setting['player.isShowVoiceTip']) {
+    ToastAndroid.show(`播放: ${musicInfo.name} - ${String(musicInfo.singer ?? '')}`, ToastAndroid.SHORT)
+  }
+
+  if (info.playLater) {
+    addTempPlayList([{ listId: LIST_IDS.PLAY_LATER, musicInfo }])
+  } else {
+    await setTempList('voice_search', musicList.slice(0, 30))
+    await playList(LIST_IDS.TEMP, 0)
+  }
+  setSearchText(info.name)
+  setNavActiveId('nav_search')
 }
 
 export const handleMusicAction = async(action, info) => {

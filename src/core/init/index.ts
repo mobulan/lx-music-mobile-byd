@@ -8,6 +8,9 @@ import dataInit from './dataInit'
 import initSync from './sync'
 import initCommonState from './common'
 import { initDeeplink } from './deeplink'
+import { initVoiceCommand } from './voice'
+import { initSourceSpeedtest, scheduleStartupSpeedtest } from '@/core/sourceSpeedtest'
+import { applyEqualizerFromSetting } from '@/core/eq'
 import { setApiSource } from '@/core/apiSource'
 import commonActions from '@/store/common/action'
 import settingState from '@/store/setting/state'
@@ -16,8 +19,13 @@ import { bootLog } from '@/utils/bootLog'
 import { cheatTip } from '@/utils/tools'
 
 let isFirstPush = true
+let isVoiceInited = false
 const handlePushedHomeScreen = async() => {
   await cheatTip()
+  if (!isVoiceInited) {
+    isVoiceInited = true
+    void initVoiceCommand()
+  }
   if (settingState.setting['common.isAgreePact']) {
     if (isFirstPush) {
       isFirstPush = false
@@ -47,6 +55,8 @@ export default async() => {
 
   await initUserApi(setting)
   bootLog('User Api inited.')
+  await initSourceSpeedtest()
+  bootLog('Source Speedtest inited.')
 
   setApiSource(setting['common.apiSource'])
   bootLog('Api inited.')
@@ -54,6 +64,7 @@ export default async() => {
   registerPlaybackService()
   bootLog('Playback Service Registered.')
   await initPlayer(setting)
+  applyEqualizerFromSetting(setting['player.equalizerEnabled'], setting['player.equalizerBands'])
   bootLog('Player inited.')
   await dataInit(setting)
   bootLog('Data inited.')
@@ -62,6 +73,7 @@ export default async() => {
 
   void initSync(setting)
   bootLog('Sync inited.')
+  scheduleStartupSpeedtest()
 
   // syncSetting()
 

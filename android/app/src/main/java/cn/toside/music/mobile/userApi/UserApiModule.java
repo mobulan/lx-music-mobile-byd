@@ -9,19 +9,22 @@ import com.facebook.react.bridge.ReactApplicationContext;
 import com.facebook.react.bridge.ReactContextBaseJavaModule;
 import com.facebook.react.bridge.ReactMethod;
 import com.facebook.react.bridge.ReadableMap;
-import java.lang.Thread;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.Map;
 
 public class UserApiModule extends ReactContextBaseJavaModule {
-  private JavaScriptThread javaScriptThread;
-  private final ReactApplicationContext reactContext;
-  private UtilsEvent utilsEvent;
+  private static class Entry {
+    UtilsEvent event;
+    JavaScriptThread thread;
+  }
 
+  private final Map<String, Entry> entries = new HashMap<>();
+  private final ReactApplicationContext reactContext;
   private int listenerCount = 0;
 
   UserApiModule(ReactApplicationContext reactContext) {
     super(reactContext);
-    this.javaScriptThread = null;
-    this.utilsEvent = null;
     this.reactContext = reactContext;
   }
 
@@ -30,47 +33,74 @@ public class UserApiModule extends ReactContextBaseJavaModule {
     return "UserApiModule";
   }
 
+  private Entry getOrCreateEntry(String apiId) {
+    Entry entry = this.entries.get(apiId);
+    if (entry != null) return entry;
+    Entry created = new Entry();
+    created.event = new UtilsEvent(this.reactContext);
+    this.entries.put(apiId, created);
+    return created;
+  }
+
+  private void startScript(String apiId, ReadableMap data) {
+    final Entry entry = getOrCreateEntry(apiId);
+    if (entry.thread != null) {
+      destroyApi(apiId);
+    }
+    Bundle info = Arguments.toBundle(data);
+    JavaScriptThread thread = new JavaScriptThread(this.reactContext, info, apiId);
+    entry.thread = thread;
+    thread.prepareHandler(new JsHandler(this.reactContext.getMainLooper(), entry.event, apiId));
+    thread.getHandler().sendEmptyMessage(HandlerWhat.INIT);
+    thread.setUncaughtExceptionHandler((t, ex) -> {
+      JavaScriptThread currentThread = entry.thread;
+      Handler jsHandler = currentThread != null ? currentThread.getHandler() : null;
+      if (jsHandler == null) return;
+      Message message = jsHandler.obtainMessage();
+      message.what = HandlerWhat.LOG;
+      message.obj = new Object[]{"error", "Uncaught exception in JavaScriptThread: " + ex.getMessage()};
+      jsHandler.sendMessage(message);
+      Log.e("JavaScriptThread", "Uncaught exception: " + ex.getMessage());
+    });
+    Log.d("UserApi", "loadScript apiId=" + apiId + " thread=" + Thread.currentThread().getId());
+  }
+
   @ReactMethod
   public void addListener(String eventName) {
-    if (listenerCount == 0) {
-      // Set up any upstream listeners or background tasks as necessary
-    }
-
-    listenerCount += 1;
+    this.listenerCount += 1;
   }
 
   @ReactMethod
   public void removeListeners(Integer count) {
-    listenerCount -= count;
-    if (listenerCount == 0) {
-      // Remove upstream listeners, stop unnecessary background tasks
+    this.listenerCount -= count;
+    if (this.listenerCount < 0) {
+      this.listenerCount = 0;
     }
   }
 
   @ReactMethod
   public void loadScript(ReadableMap data) {
-    if (this.utilsEvent == null) this.utilsEvent = new UtilsEvent(this.reactContext);
-    if (this.javaScriptThread != null) destroy();
-    Bundle info = Arguments.toBundle(data);
-    this.javaScriptThread = new JavaScriptThread(this.reactContext, info);
-    this.javaScriptThread.prepareHandler(new JsHandler(this.reactContext.getMainLooper(), this.utilsEvent));
-    this.javaScriptThread.getHandler().sendEmptyMessage(HandlerWhat.INIT);
-    this.javaScriptThread.setUncaughtExceptionHandler((thread, ex) -> {
-      Handler jsHandler = javaScriptThread.getHandler();
-      Message message = jsHandler.obtainMessage();
-      message.what = HandlerWhat.LOG;
-      message.obj = new Object[]{"error", "Uncaught exception in JavaScriptThread: " + ex.getMessage()};
-      jsHandler.sendMessage(message);
-      Log.e("JavaScriptThread", "Uncaught exception in JavaScriptThread: " + ex.getMessage());
-    });
-    Log.d("UserApi", "Module Thread id: " + Thread.currentThread().getId());
+    startScript("default", data);
+  }
+
+  @ReactMethod
+  public void loadScriptTo(String apiId, ReadableMap data) {
+    if (apiId == null || apiId.isEmpty()) apiId = "default";
+    startScript(apiId, data);
   }
 
   @ReactMethod
   public boolean sendAction(String action, String info) {
-    JavaScriptThread javaScriptThread = this.javaScriptThread;
-    if (javaScriptThread == null) return false;
-    Handler jsHandler = javaScriptThread.getHandler();
+    return sendActionTo("default", action, info);
+  }
+
+  @ReactMethod
+  public boolean sendActionTo(String apiId, String action, String info) {
+    if (apiId == null) apiId = "default";
+    Entry entry = this.entries.get(apiId);
+    if (entry == null || entry.thread == null) return false;
+    Handler jsHandler = entry.thread.getHandler();
+    if (jsHandler == null) return false;
     Message message = jsHandler.obtainMessage();
     message.what = HandlerWhat.ACTION;
     message.obj = new Object[]{action, info};
@@ -80,10 +110,27 @@ public class UserApiModule extends ReactContextBaseJavaModule {
 
   @ReactMethod
   public void destroy() {
-    JavaScriptThread javaScriptThread = this.javaScriptThread;
-    if (javaScriptThread == null) return;
-    javaScriptThread.getHandler().sendEmptyMessage(HandlerWhat.DESTROY);
-    javaScriptThread.stopThread();
-    this.javaScriptThread = null;
+    destroyApi("default");
+  }
+
+  @ReactMethod
+  public void destroyApi(String apiId) {
+    if (apiId == null) apiId = "default";
+    Entry entry = this.entries.get(apiId);
+    if (entry == null || entry.thread == null) return;
+    Handler jsHandler = entry.thread.getHandler();
+    if (jsHandler != null) {
+      jsHandler.sendEmptyMessage(HandlerWhat.DESTROY);
+    }
+    entry.thread.stopThread();
+    entry.thread = null;
+  }
+
+  @ReactMethod
+  public void destroyAll() {
+    for (String apiId : new ArrayList<>(this.entries.keySet())) {
+      destroyApi(apiId);
+    }
+    this.entries.clear();
   }
 }

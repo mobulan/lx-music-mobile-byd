@@ -6,6 +6,36 @@ export const exitApp = UtilsModule.exitApp
 
 export const getSupportedAbis = UtilsModule.getSupportedAbis
 
+export interface LowBeamState {
+  state: 'on' | 'off' | 'unknown'
+  raw: number
+  available: boolean
+}
+
+export interface SystemColorSchemeInfo {
+  system: 'dark' | 'light' | 'unknown'
+  app: 'dark' | 'light' | 'unknown'
+  activity: 'dark' | 'light' | 'unknown'
+  systemMask: number
+  appMask: number
+  activityMask: number
+  nightMode: number
+}
+
+export const getLowBeamState = async(): Promise<LowBeamState> => {
+  if (!UtilsModule?.getLowBeamState) {
+    return { state: 'unknown', raw: -2147483648, available: false }
+  }
+  return UtilsModule.getLowBeamState()
+}
+
+export const getSystemColorScheme = async(): Promise<SystemColorSchemeInfo> => {
+  if (!UtilsModule?.getSystemColorScheme) {
+    return { system: 'unknown', app: 'unknown', activity: 'unknown', systemMask: 0, appMask: 0, activityMask: 0, nightMode: -1 }
+  }
+  return UtilsModule.getSystemColorScheme()
+}
+
 export const installApk = (filePath: string, fileProviderAuthority: string) => UtilsModule.installApk(filePath, fileProviderAuthority)
 
 

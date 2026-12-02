@@ -32,8 +32,13 @@ const defaultSetting: LX.AppSetting = {
   'player.isShowLyricRoma': false,
   'player.isShowNotificationImage': true,
   'player.isS2t': false,
+  'player.isFixedNotificationTitle': true,
   'player.isShowBluetoothLyric': false,
   'player.isShowBluetoothFullLyric': false,
+  'player.isShowVoiceTip': true,
+  'player.equalizerEnabled': false,
+  'player.equalizerPreset': 'flat',
+  'player.equalizerBands': [0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
 
   // 'playDetail.isZoomActiveLrc': false,
   // 'playDetail.isShowLyricProgressSetting': false,

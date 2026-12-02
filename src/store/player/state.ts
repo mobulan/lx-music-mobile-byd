@@ -36,6 +36,7 @@ export interface InitState {
   }
 
   lastLyric: string | undefined
+  lastLyricNext: string | undefined
 }
 
 const state: InitState = {
@@ -81,6 +82,7 @@ const state: InitState = {
   },
 
   lastLyric: undefined,
+  lastLyricNext: undefined,
 }
 
 

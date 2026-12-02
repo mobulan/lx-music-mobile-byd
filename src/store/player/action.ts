@@ -110,4 +110,7 @@ export default {
   setLastLyric(lrc?: string) {
     state.lastLyric = lrc
   },
+  setLastLyricNext(lrc?: string) {
+    state.lastLyricNext = lrc
+  },
 }

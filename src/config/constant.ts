@@ -78,6 +78,7 @@ export const storageDataPrefix = {
   dislikeList: '@dislike_list',
 
   userApi: '@user_api__',
+  sourceSpeedtest: '@source_speedtest',
 } as const
 
 // v0.x.x 版本的 data keys
@@ -95,7 +96,7 @@ export const storageDataPrefixOld = {
   notificationTipEnable: '@notification_tip_enable',
 } as const
 
-export const APP_PROVIDER_NAME = 'cn.toside.music.mobile.provider'
+export const APP_PROVIDER_NAME = 'com.netease.cloudmusic.iot.provider'
 
 
 export const NAV_MENUS = [

@@ -2,10 +2,13 @@ package cn.toside.music.mobile.utils;
 
 import android.annotation.SuppressLint;
 import android.app.Activity;
+import android.app.UiModeManager;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
+import android.content.res.Configuration;
+import android.content.res.Resources;
 import android.graphics.Rect;
 import android.net.Uri;
 import android.net.wifi.WifiInfo;
@@ -113,6 +116,74 @@ public class UtilsModule extends ReactContextBaseJavaModule {
       currentActivity.finishAndRemoveTask();
       System.exit(0);
     }
+  }
+
+  private static String schemeOf(int nightMask) {
+    if (nightMask == Configuration.UI_MODE_NIGHT_YES) return "dark";
+    if (nightMask == Configuration.UI_MODE_NIGHT_NO) return "light";
+    return "unknown";
+  }
+
+  @ReactMethod
+  public void getLowBeamState(Promise promise) {
+    WritableMap result = Arguments.createMap();
+    result.putString("state", "unknown");
+    result.putInt("raw", Integer.MIN_VALUE);
+    result.putBoolean("available", false);
+    try {
+      Object device = Class.forName("android.hardware.bydauto.light.BYDAutoLightDevice")
+        .getMethod("getInstance", Context.class)
+        .invoke(null, reactContext.getApplicationContext());
+      if (device == null) {
+        Log.w("UtilsModule", "low beam: device instance null");
+        promise.resolve(result);
+        return;
+      }
+      Object status = device.getClass().getMethod("getLightStatus", int.class).invoke(device, 2);
+      if (status instanceof Integer) {
+        int raw = (Integer) status;
+        result.putInt("raw", raw);
+        result.putBoolean("available", true);
+        if (raw == 1) {
+          result.putString("state", "on");
+        } else if (raw == 0) {
+          result.putString("state", "off");
+        } else {
+          Log.w("UtilsModule", "low beam: unknown raw=" + raw);
+        }
+      }
+    } catch (Throwable t) {
+      Log.w("UtilsModule", "read low beam failed: " + t.getClass().getSimpleName() + " " + t.getMessage());
+    }
+    promise.resolve(result);
+  }
+
+  @ReactMethod
+  public void getSystemColorScheme(Promise promise) {
+    int sysMask = Resources.getSystem().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK;
+    int appMask = reactContext.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK;
+    Activity currentActivity = reactContext.getCurrentActivity();
+    int actMask = currentActivity != null
+      ? currentActivity.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK
+      : appMask;
+    int nightMode = -1;
+    try {
+      UiModeManager uiModeManager = (UiModeManager) reactContext.getSystemService(Context.UI_MODE_SERVICE);
+      if (uiModeManager != null) {
+        nightMode = uiModeManager.getNightMode();
+      }
+    } catch (Throwable t) {
+      Log.w("UtilsModule", "read UiModeManager failed: " + t.getMessage());
+    }
+    WritableMap result = Arguments.createMap();
+    result.putString("system", schemeOf(sysMask));
+    result.putString("app", schemeOf(appMask));
+    result.putString("activity", schemeOf(actMask));
+    result.putInt("systemMask", sysMask);
+    result.putInt("appMask", appMask);
+    result.putInt("activityMask", actMask);
+    result.putInt("nightMode", nightMode);
+    promise.resolve(result);
   }
 
   @ReactMethod

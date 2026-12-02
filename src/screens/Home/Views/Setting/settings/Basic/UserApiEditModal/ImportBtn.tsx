@@ -5,6 +5,7 @@ import Text from '@/components/common/Text'
 import { useI18n } from '@/lang'
 import ScriptImportExport, { type ScriptImportExportType } from './ScriptImportExport'
 import ScriptImportOnline, { type ScriptImportOnlineType } from './ScriptImportOnline'
+import ScriptImportLan, { type ScriptImportLanType } from './ScriptImportLan'
 import { state } from '@/store/userApi'
 import { tipDialog } from '@/utils/tools'
 
@@ -20,11 +21,13 @@ export default ({ btnStyle }: BtnProps) => {
   const theme = useTheme()
   const scriptImportExportRef = useRef<ScriptImportExportType>(null)
   const scriptImportOnlineRef = useRef<ScriptImportOnlineType>(null)
+  const scriptImportLanRef = useRef<ScriptImportLanType>(null)
 
   const importTypes = useMemo(() => {
     return [
       { action: 'local', label: t('user_api_btn_import_local') },
       { action: 'online', label: t('user_api_btn_import_online') },
+      { action: 'lan', label: t('user_api_btn_import_lan') },
     ] as const
   }, [t])
 
@@ -41,6 +44,8 @@ export default ({ btnStyle }: BtnProps) => {
 
     if (action == 'local') {
       scriptImportExportRef.current?.import()
+    } else if (action == 'lan') {
+      scriptImportLanRef.current?.show()
     } else {
       scriptImportOnlineRef.current?.show()
     }
@@ -57,6 +62,7 @@ export default ({ btnStyle }: BtnProps) => {
       <Text size={14} color={theme['c-button-font']}>{t('user_api_btn_import')}</Text>
       <ScriptImportExport ref={scriptImportExportRef} />
       <ScriptImportOnline ref={scriptImportOnlineRef} />
+      <ScriptImportLan ref={scriptImportLanRef} />
     </DorpDownMenu>
   )
 }

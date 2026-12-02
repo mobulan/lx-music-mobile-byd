@@ -2,18 +2,26 @@ import { NativeEventEmitter, NativeModules } from 'react-native'
 
 const { UserApiModule } = NativeModules
 
-let loadScriptInfo: LX.UserApi.UserApiInfo | null = null
+const loadScriptInfoMap: Record<string, LX.UserApi.UserApiInfo> = {}
+
+const buildScriptPayload = (info: LX.UserApi.UserApiInfo & { script: string }) => ({
+  id: info.id,
+  name: info.name,
+  description: info.description,
+  version: info.version ?? '',
+  author: info.author ?? '',
+  homepage: info.homepage ?? '',
+  script: info.script,
+})
+
 export const loadScript = (info: LX.UserApi.UserApiInfo & { script: string }) => {
-  loadScriptInfo = info
-  UserApiModule.loadScript({
-    id: info.id,
-    name: info.name,
-    description: info.description,
-    version: info.version ?? '',
-    author: info.author ?? '',
-    homepage: info.homepage ?? '',
-    script: info.script,
-  })
+  loadScriptInfoMap.default = info
+  UserApiModule.loadScript(buildScriptPayload(info))
+}
+
+export const loadScriptTo = (apiId: string, info: LX.UserApi.UserApiInfo & { script: string }) => {
+  loadScriptInfoMap[apiId] = info
+  UserApiModule.loadScriptTo(apiId, buildScriptPayload(info))
 }
 
 export interface SendResponseParams {
@@ -34,7 +42,9 @@ export const sendAction = <T extends keyof SendActions>(action: T, data: SendAct
   UserApiModule.sendAction(action, JSON.stringify(data))
 }
 
-// export const clearAppCache = CacheModule.clearAppCache as () => Promise<void>
+export const sendActionTo = <T extends keyof SendActions>(apiId: string, action: T, data: SendActions[T]) => {
+  UserApiModule.sendActionTo(apiId, action, JSON.stringify(data))
+}
 
 export interface InitParams {
   status: boolean
@@ -74,12 +84,14 @@ export interface Actions {
   showUpdateAlert: UpdateInfoParams
   log: string
 }
-export type ActionsEvent = { [K in keyof Actions]: { action: K, data: Actions[K] } }[keyof Actions]
+export type ActionsEvent = { [K in keyof Actions]: { action: K, apiId?: string, data: Actions[K] } }[keyof Actions]
 
 export const onScriptAction = (handler: (event: ActionsEvent) => void): () => void => {
   // eslint-disable-next-line @typescript-eslint/no-unsafe-argument
   const eventEmitter = new NativeEventEmitter(UserApiModule)
   const eventListener = eventEmitter.addListener('api-action', event => {
+    const apiId: string = event.apiId || 'default'
+    const loadScriptInfo = loadScriptInfoMap[apiId] ?? loadScriptInfoMap.default ?? null
     if (event.data) event.data = JSON.parse(event.data as string)
     if (event.action == 'init') {
       if (event.data.info) event.data.info = { ...loadScriptInfo, ...event.data.info }
@@ -87,6 +99,7 @@ export const onScriptAction = (handler: (event: ActionsEvent) => void): () => vo
     } else if (event.action == 'showUpdateAlert') {
       if (!loadScriptInfo?.allowShowUpdateAlert) return
     }
+    event.apiId = apiId
     handler(event as ActionsEvent)
   })
 
@@ -97,4 +110,14 @@ export const onScriptAction = (handler: (event: ActionsEvent) => void): () => vo
 
 export const destroy = () => {
   UserApiModule.destroy()
+}
+
+export const destroyApi = (apiId: string) => {
+  delete loadScriptInfoMap[apiId]
+  UserApiModule.destroyApi(apiId)
+}
+
+export const destroyAll = () => {
+  for (const key of Object.keys(loadScriptInfoMap)) delete loadScriptInfoMap[key]
+  UserApiModule.destroyAll()
 }

@@ -18,6 +18,10 @@ export const setLastLyric = (lrc?: string) => {
   playerActions.setLastLyric(lrc)
 }
 
+export const setLastLyricNext = (lrc?: string) => {
+  playerActions.setLastLyricNext(lrc)
+}
+
 export const setPlayListId = (listId: string | null) => {
   playerActions.setPlayListId(listId)
 }

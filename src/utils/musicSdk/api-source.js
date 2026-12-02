@@ -14,6 +14,7 @@ import apiSourceInfo from './api-source-info'
 // import direct_api_mg from './mg/api-direct'
 
 import settingState from '@/store/setting/state'
+import { resolveApiIdForSource } from '@/core/sourceSpeedtest'
 
 
 const apiList = {
@@ -47,7 +48,13 @@ for (const api of apiSourceInfo) {
 const getAPI = source => apiList[`${settingState.setting['common.apiSource']}_api_${source}`]
 
 const apis = source => {
-  if (/^user_api/.test(settingState.setting['common.apiSource'])) return global.lx.apis[source]
+  if (/^user_api/.test(settingState.setting['common.apiSource'])) {
+    const routedId = resolveApiIdForSource(source)
+    if (routedId && global.lx.userApiMap?.[routedId]?.[source]) {
+      return global.lx.userApiMap[routedId][source]
+    }
+    return global.lx.apis[source]
+  }
   const api = getAPI(source)
   if (api) return api
   throw new Error('Api is not found')

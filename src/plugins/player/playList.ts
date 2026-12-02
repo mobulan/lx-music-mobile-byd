@@ -33,10 +33,11 @@ const formatMusicInfo = (musicInfo: LX.Player.PlayMusic) => {
 }
 
 const getCurrentFullLyric = (targetId: string | null) => {
+  if (settingState.setting['player.isFixedNotificationTitle']) return ''
   return (settingState.setting['player.isShowBluetoothFullLyric'] && targetId &&
       playerState.musicInfo.id == targetId && playerState.musicInfo.lrc)
     ? playerState.musicInfo.lrc
-    : undefined
+    : ''
 }
 
 const buildTracks = (musicInfo: LX.Player.PlayMusic, url?: LX.Player.Track['url'], duration?: LX.Player.Track['duration']): LX.Player.Track[] => {
@@ -215,17 +216,25 @@ const updateMetaInfo = async(mInfo: LX.Player.MusicInfo) => {
   if (mInfo.pic) prevArtwork = mInfo.pic
   let title: string
   let artist: string
-  if (playerState.lastLyric == null) {
+  let album: string | undefined
+  const isFixed = settingState.setting['player.isFixedNotificationTitle']
+  if (isFixed || !settingState.setting['player.isShowBluetoothLyric'] || playerState.lastLyric == null) {
     title = mInfo.name ?? 'Unknow'
     artist = mInfo.singer ?? 'Unknow'
+    album = mInfo.album ?? undefined
   } else {
-    title = playerState.lastLyric
-    artist = `${mInfo.name}${mInfo.singer ? ` - ${mInfo.singer}` : ''}`
+    const lrc = (playerState.lastLyric ?? '').trim()
+    title = lrc.length > 12 ? lrc.slice(0, 12) : lrc
+    const next = (playerState.lastLyricNext ?? '').trim()
+    artist = next
+      ? (next.length > 12 ? next.slice(0, 12) : next)
+      : `${mInfo.name}${mInfo.singer ? ` - ${mInfo.singer}` : ''}`
+    album = ''
   }
   await TrackPlayer.updateNowPlayingMetadata({
     title,
     artist,
-    album: mInfo.album ?? undefined,
+    album,
     artwork,
     duration: state.prevDuration || 0,
     lyric: getCurrentFullLyric(mInfo.id),

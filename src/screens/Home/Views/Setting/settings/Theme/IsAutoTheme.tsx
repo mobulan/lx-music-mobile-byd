@@ -8,6 +8,7 @@ import { updateSetting } from '@/core/common'
 import { useSettingValue } from '@/store/setting/hook'
 import { getTheme } from '@/theme/themes'
 import { applyTheme } from '@/core/theme'
+import { refreshAutoTheme } from '@/core/init/theme'
 import themeState from '@/store/theme/state'
 
 const isSupportedAutoTheme = getIsSupportedAutoTheme()
@@ -17,6 +18,10 @@ export default memo(() => {
   const isAutoTheme = useSettingValue('common.isAutoTheme')
   const setIsAutoTheme = (isAutoTheme: boolean) => {
     updateSetting({ 'common.isAutoTheme': isAutoTheme })
+    if (isAutoTheme) {
+      void refreshAutoTheme()
+      return
+    }
     void getTheme().then(theme => {
       if (theme.id == themeState.theme.id) return
       applyTheme(theme)
