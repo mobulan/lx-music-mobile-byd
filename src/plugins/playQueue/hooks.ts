@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { playQueueEngine } from './engine'
 import { collectAllLibraryTracks } from './smartPlaylists'
 import type {
@@ -59,13 +59,17 @@ export const useAllLibraryTracks = (active: boolean) => {
   const [loading, setLoading] = useState(false)
   const { stats } = usePlayHistory()
 
+  const reqSeqRef = useRef(0)
+
   const refresh = useCallback(async() => {
+    const seq = ++reqSeqRef.current
     setLoading(true)
     try {
       const list = await collectAllLibraryTracks(playQueueEngine.getStats())
+      if (reqSeqRef.current !== seq) return
       setTracks(list)
     } finally {
-      setLoading(false)
+      if (reqSeqRef.current === seq) setLoading(false)
     }
   }, [])
 

@@ -3,7 +3,9 @@ import TrackPlayer from 'react-native-track-player'
 import settingState from '@/store/setting/state'
 import playerState from '@/store/player/state'
 import { updateSetting } from '@/core/common'
-import { initial, setCurrentTime } from '@/plugins/player'
+import { initial } from '@/plugins/player'
+import { cancelPendingPlayMusic, clearTrackList } from '@/plugins/player/playList'
+import { playQueueEngine } from '@/plugins/playQueue'
 import { LIST_IDS } from '@/config/constant'
 import { getListMusics } from '@/utils/listManage'
 import { playList } from '@/core/player/player'
@@ -41,6 +43,8 @@ const MODE_ACTION_MAP: Record<string, LX.AppSetting['player.togglePlayMethod']> 
 
 const recoverPlayer = async() => {
   try {
+    cancelPendingPlayMusic()
+    clearTrackList()
     await TrackPlayer.destroy()
   } catch (err: any) {
     console.log('TrackPlayer.destroy error:', err?.message)
@@ -63,6 +67,7 @@ const recoverPlayer = async() => {
 
 const handleVoiceCommand = async(cmd: VoiceCommand, isRetry = false): Promise<void> => {
   if (!cmd?.type) return
+  clearPendingCommand()
 
   if (!isRetry && cmd.type === 'searchPlay') {
     const keyWord = (cmd.keyword ?? '').trim() || (cmd.artist ?? '').trim()
@@ -79,7 +84,6 @@ const handleVoiceCommand = async(cmd: VoiceCommand, isRetry = false): Promise<vo
   }
 
   if (!isRetry) console.log('voice-command', cmd)
-  clearPendingCommand()
 
   try {
     switch (cmd.type) {
@@ -104,7 +108,7 @@ const handleVoiceCommand = async(cmd: VoiceCommand, isRetry = false): Promise<vo
           const delta = actionName === 'MEDIA_FORWARD' ? 15 : -15
           const maxTime = playerState.progress.maxPlayTime || 0
           const target = Math.max(0, Math.min(maxTime > 0 ? maxTime - 1 : Number.MAX_SAFE_INTEGER, (playerState.progress.nowPlayTime || 0) + delta))
-          await setCurrentTime(target)
+          global.app_event.setProgress(target)
           break
         }
         const modeTarget = MODE_ACTION_MAP[actionName]
@@ -130,7 +134,17 @@ const handleVoiceCommand = async(cmd: VoiceCommand, isRetry = false): Promise<vo
         break
       }
       case 'continuePlay': {
-        await handlePlayerAction('play')
+        if (playerState.playMusicInfo.musicInfo) {
+          await handlePlayerAction('play')
+        } else {
+          const snap = playQueueEngine.getSnapshot()
+          if (snap.queue.length > 0) {
+            await playQueueEngine.jumpToIndex(Math.max(0, snap.currentIndex))
+          } else {
+            const loveList = await getListMusics(LIST_IDS.LOVE)
+            if (loveList.length) await playList(LIST_IDS.LOVE, 0)
+          }
+        }
         break
       }
       default:
@@ -156,7 +170,7 @@ export const initVoiceCommand = async() => {
     void handleVoiceCommand(cmd)
   })
 
-  AppState.addEventListener('change', (nextState) => {
+  const appStateSub = AppState.addEventListener('change', (nextState) => {
     if (nextState === 'active') {
       reregisterVoice()
     }
@@ -169,5 +183,6 @@ export const initVoiceCommand = async() => {
 
   return () => {
     sub.remove()
+    appStateSub.remove()
   }
 }

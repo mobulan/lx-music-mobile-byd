@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useState } from 'react'
+import { memo, useCallback, useEffect, useRef, useState } from 'react'
 import { FlatList, ScrollView, TextInput, TouchableOpacity, View } from 'react-native'
 import Text from '@/components/common/Text'
 import { Icon } from '@/components/common/Icon'
@@ -47,18 +47,30 @@ export default memo(({ active, compact = false }: { active: boolean, compact?: b
   const [formNeverPlayed, setFormNeverPlayed] = useState(false)
   const [formLimit, setFormLimit] = useState('50')
 
+  const reqSeqRef = useRef(0)
+  const prevStatsRef = useRef(stats)
+
   const loadRuleTracks = useCallback(async(rule: SmartPlaylistRule) => {
+    const seq = ++reqSeqRef.current
     setLoading(true)
     try {
       const list = await evaluateSmartPlaylist(rule, playQueueEngine.getStats())
+      if (reqSeqRef.current !== seq) return
       setTracks(list)
     } finally {
-      setLoading(false)
+      if (reqSeqRef.current === seq) setLoading(false)
     }
   }, [])
 
   useEffect(() => {
     if (!active || !selectedRule) return
+    void loadRuleTracks(selectedRule)
+  }, [active, selectedRule, loadRuleTracks])
+
+  useEffect(() => {
+    if (prevStatsRef.current === stats) return
+    prevStatsRef.current = stats
+    if (!active || !selectedRule || selectedRule.sortBy === 'shuffle') return
     void loadRuleTracks(selectedRule)
   }, [active, selectedRule, stats, loadRuleTracks])
 
@@ -96,7 +108,7 @@ export default memo(({ active, compact = false }: { active: boolean, compact?: b
     }
     await playQueueEngine.playCustomTracks(
       list.map(i => ({ listId: i.listId, musicInfo: i.musicInfo })),
-      0,
+      shuffle ? -1 : 0,
       { sourceLabel: `智能·${rule.name}`, shuffle },
     )
     toast(`已${shuffle ? '随机' : ''}播放「${rule.name}」(${list.length}首)`)
@@ -229,7 +241,7 @@ export default memo(({ active, compact = false }: { active: boolean, compact?: b
               if (!tracks.length) return
               void playQueueEngine.playCustomTracks(
                 tracks.map(i => ({ listId: i.listId, musicInfo: i.musicInfo })),
-                0,
+                -1,
                 { sourceLabel: `智能·${selectedRule.name}`, shuffle: true },
               )
             }}

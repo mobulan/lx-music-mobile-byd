@@ -120,7 +120,12 @@ public class VoiceReceiver extends BroadcastReceiver {
     if (safeKeyword != null) params.putString("keyword", safeKeyword);
     if (safeArtist != null) params.putString("artist", safeArtist);
     if (playerAction != null) params.putString("playerAction", playerAction);
-    VoiceEvent.send(reactContext, params);
+    try {
+      VoiceEvent.send(reactContext, params);
+    } catch (Exception e) {
+      Log.w(TAG, "VoiceEvent.send failed, fallback to launchApp", e);
+      launchApp(context);
+    }
   }
 
   private void dispatchKeywordFallback(Context context, String artist) {
@@ -158,11 +163,12 @@ public class VoiceReceiver extends BroadcastReceiver {
       dispatchKeywordFallback(context, artist);
       return;
     }
-    if (combined.contains("uncollect") || combined.contains("cancelcollect") || combined.contains("unfavorite") || combined.contains("unlike")) {
+    if (combined.contains("uncollect") || combined.contains("cancelcollect") || combined.contains("cancel collect")
+      || combined.contains("unfavorite") || combined.contains("unlike") || combined.contains("取消收藏")) {
       dispatch(context, TYPE_PLAYER, null, null, "MEDIA_UNCOLLECT");
       return;
     }
-    if (combined.contains("collect") || combined.contains("favorite") || combined.contains("like")) {
+    if (combined.contains("collect") || combined.contains("favorite") || combined.contains("like") || combined.contains("收藏")) {
       if (combined.contains("play") || combined.contains("open")) {
         dispatch(context, TYPE_PLAY_FAVORITE, null, null, null);
       } else {
@@ -190,7 +196,8 @@ public class VoiceReceiver extends BroadcastReceiver {
       dispatch(context, TYPE_PLAYER, null, null, "MEDIA_NEXT");
       return;
     }
-    if (combined.contains("prev") || combined.contains("previous") || combined.contains("pre") || combined.contains("上一")) {
+    if (combined.contains("prev") || combined.contains("previous")
+      || combined.matches(".*\\bpre\\b.*") || combined.contains("上一")) {
       dispatch(context, TYPE_PLAYER, null, null, "MEDIA_PRE");
       return;
     }
@@ -371,8 +378,29 @@ public class VoiceReceiver extends BroadcastReceiver {
       return;
     }
     if (ACTION_BYD_PLAY_MODE.equals(action)) {
-      String mode = extras == null ? null : extractQuery(extras);
-      handleControl(context, "play_mode", mode);
+      String mode = null;
+      if (extras != null) {
+        String[] modeKeys = {"mode", "playMode", "play_mode", "EXTRA_PLAY_MODE", "EXTRA_MODE"};
+        for (String k : modeKeys) {
+          if (extras.containsKey(k)) {
+            mode = asString(extras.get(k));
+            if (mode != null) break;
+          }
+        }
+        if (mode == null) mode = extractQuery(extras);
+      }
+      if (mode != null) {
+        String low = mode.toLowerCase();
+        if (low.equals("0") || low.contains("loop") || low.contains("循环")) {
+          dispatch(context, TYPE_PLAYER, null, null, "MODE_LOOP");
+        } else if (low.equals("1") || low.contains("single") || low.contains("单曲")) {
+          dispatch(context, TYPE_PLAYER, null, null, "MODE_SINGLE");
+        } else if (low.equals("2") || low.contains("random") || low.contains("shuffle") || low.contains("随机")) {
+          dispatch(context, TYPE_PLAYER, null, null, "MODE_RANDOM");
+        } else if (low.equals("3") || low.contains("order") || low.contains("顺序")) {
+          dispatch(context, TYPE_PLAYER, null, null, "MODE_ORDER");
+        }
+      }
       return;
     }
     if (ACTION_BYD_SKIP_TITLE.equals(action) || ACTION_BYD_SKIP_END.equals(action)) {
@@ -398,7 +426,7 @@ public class VoiceReceiver extends BroadcastReceiver {
       }
       return;
     }
-    if (ACTION_BYD_PLAY_FAVORITE.equals(action)) {
+    if (ACTION_BYD_PLAY_FAVORITE.equals(action) || ACTION_OPEN_FAVORITE_MUSIC.equals(action)) {
       dispatch(context, TYPE_PLAY_FAVORITE, null, null, null);
       return;
     }
@@ -407,7 +435,6 @@ public class VoiceReceiver extends BroadcastReceiver {
       || ACTION_BYD_PLAY_DOWNLOAD.equals(action)
       || ACTION_BYD_RECOMMEND.equals(action)
       || ACTION_BYD_JUMP_TO.equals(action)
-      || ACTION_OPEN_FAVORITE_MUSIC.equals(action)
       || ACTION_PLAY_ALL_MUSIC.equals(action)
       || ACTION_CAR_ACTIONS.equals(action)
       || ACTION_RANDOM_PLAY.equals(action)) {

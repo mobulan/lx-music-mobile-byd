@@ -260,15 +260,14 @@ const handlePlay = async() => {
   clearDelayNextTimeout()
   clearLoadTimeout()
 
-  // Record actual playback into global play history & statistics
-  playQueueEngine.recordPlayed(musicInfo, playMusicInfo.listId)
-
   debouncePlay(musicInfo)
 }
 
 const playFromQueueItem = async(item: QueueItem) => {
   setPlayListId(item.listId)
-  setPlayMusicInfo(item.listId, item.musicInfo, false)
+  const inSourceList = getList(item.listId).some(m => m.id === item.musicInfo.id)
+  const isTemp = item.isUpNext || !inSourceList
+  setPlayMusicInfo(item.listId, item.musicInfo, isTemp)
   await handlePlay()
 }
 
@@ -709,6 +708,7 @@ export const dislikeMusic = async() => {
   if (!playerState.playMusicInfo.musicInfo) return
   const minfo = 'progress' in playerState.playMusicInfo.musicInfo ? playerState.playMusicInfo.musicInfo.metadata.musicInfo : playerState.playMusicInfo.musicInfo
   await addDislikeInfo([{ name: minfo.name, singer: minfo.singer }])
+  playQueueEngine.purgeMusicById(minfo.id)
   await playNext(true)
 }
 

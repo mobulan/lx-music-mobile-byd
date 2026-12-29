@@ -19,7 +19,7 @@ const MODE_META: Record<string, { label: string, icon: string, next: LX.AppSetti
   listLoop: { label: '列表循环', icon: 'list-loop', next: 'random' },
   random: { label: '随机播放', icon: 'list-random', next: 'singleLoop' },
   singleLoop: { label: '单曲循环', icon: 'single-loop', next: 'list' },
-  list: { label: '顺序播放', icon: 'list-order', next: 'listLoop' },
+  list: { label: '顺序播放', icon: 'list-order', next: 'none' },
   none: { label: '播完停止', icon: 'single', next: 'listLoop' },
 }
 

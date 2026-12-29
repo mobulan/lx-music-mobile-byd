@@ -10,8 +10,17 @@ import settingState from '@/store/setting/state'
 
 
 export default async(setting: LX.AppSetting) => {
+  let lastRecordedTrackKey = ''
   const setPlayStatus = () => {
     setIsPlay(true)
+    const cur = playerState.playMusicInfo.musicInfo
+    if (cur) {
+      const key = `${playerState.playMusicInfo.listId ?? ''}_${cur.id}_${global.lx.playerTrackId}`
+      if (key !== lastRecordedTrackKey) {
+        lastRecordedTrackKey = key
+        playQueueEngine.recordPlayed(cur, playerState.playMusicInfo.listId)
+      }
+    }
   }
   const setPauseStatus = () => {
     setIsPlay(false)

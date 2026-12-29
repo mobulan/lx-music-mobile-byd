@@ -1,10 +1,9 @@
 import { memo, useEffect, useRef, useState } from 'react'
-import { DeviceEventEmitter, View } from 'react-native'
+import { DeviceEventEmitter, StyleSheet, View } from 'react-native'
 import Modal, { type ModalType } from '@/components/common/Modal'
 import { useHorizontalMode, useWindowSize } from '@/utils/hooks'
 import { useStatusbarHeight } from '@/store/common/hook'
 import { useTheme } from '@/store/theme/hook'
-import { createStyle } from '@/utils/tools'
 import QueuePanel from './QueuePanel'
 import type { QueuePanelTab } from './types'
 
@@ -25,18 +24,21 @@ export default memo(() => {
   const [openKey, setOpenKey] = useState(0)
 
   const compact = !isHorizontal || windowSize.width < 520
+  const rightSheetWidth = Math.min(540, Math.max(300, Math.round(windowSize.width * 0.56)))
 
   useEffect(() => {
     const sub = DeviceEventEmitter.addListener(OPEN_EVENT, (payload?: { tab?: QueuePanelTab }) => {
       setInitialTab(payload?.tab ?? 'queue')
       setOpenKey(k => k + 1)
       setVisible(true)
-      requestAnimationFrame(() => {
-        modalRef.current?.setVisible(true)
-      })
     })
     return () => { sub.remove() }
   }, [])
+
+  useEffect(() => {
+    if (!visible) return
+    modalRef.current?.setVisible(true)
+  }, [visible, openKey])
 
   const handleClose = () => {
     modalRef.current?.setVisible(false)
@@ -56,6 +58,7 @@ export default memo(() => {
         <View
           style={{
             ...(isHorizontal ? styles.sheetRight : styles.sheetBottom),
+            ...(isHorizontal ? { width: rightSheetWidth } : null),
             backgroundColor: theme['c-content-background'],
             paddingTop: isHorizontal ? statusBarHeight : 0,
           }}
@@ -73,7 +76,7 @@ export default memo(() => {
   )
 })
 
-const styles = createStyle({
+const styles = StyleSheet.create({
   overlayRight: {
     position: 'absolute',
     left: 0,
@@ -84,9 +87,6 @@ const styles = createStyle({
     justifyContent: 'flex-end',
   },
   sheetRight: {
-    width: '58%',
-    minWidth: 360,
-    maxWidth: 620,
     height: '100%',
     elevation: 10,
   },

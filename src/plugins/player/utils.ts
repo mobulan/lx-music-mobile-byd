@@ -1,6 +1,6 @@
 import TrackPlayer, { Capability, Event, RepeatMode, State } from 'react-native-track-player'
 import BackgroundTimer from 'react-native-background-timer'
-import { playMusic as handlePlayMusic } from './playList'
+import { playMusic as handlePlayMusic, clearTrackList, cancelPendingPlayMusic } from './playList'
 import { existsFile, moveFile, privateStorageDirectoryPath, temporaryDirectoryPath } from '@/utils/fs'
 import { toast } from '@/utils/tools'
 // import { PlayerMusicInfo } from '@/store/modules/player/playInfo'
@@ -106,60 +106,78 @@ export const isTempId = (trackId = global.lx.playerTrackId) => !trackId || tempI
 //   },
 // }
 
-const playMusic = ((fn: (musicInfo: LX.Player.PlayMusic, url: string, time: number) => void, delay = 800) => {
+const playMusicController = ((fn: (musicInfo: LX.Player.PlayMusic, url: string, time: number) => void, delay = 800) => {
   let delayTimer: number | null = null
   let isDelayRun = false
   let timer: number | null = null
   let _musicInfo: LX.Player.PlayMusic | null = null
   let _url = ''
   let _time = 0
-  return (musicInfo: LX.Player.PlayMusic, url: string, time: number) => {
-    _musicInfo = musicInfo
-    _url = url
-    _time = time
-    if (timer) {
-      BackgroundTimer.clearTimeout(timer)
-      timer = null
-    }
-    if (isDelayRun) {
+  return {
+    play(musicInfo: LX.Player.PlayMusic, url: string, time: number) {
+      _musicInfo = musicInfo
+      _url = url
+      _time = time
+      if (timer) {
+        BackgroundTimer.clearTimeout(timer)
+        timer = null
+      }
+      if (isDelayRun) {
+        if (delayTimer) {
+          BackgroundTimer.clearTimeout(delayTimer)
+          delayTimer = null
+        }
+        timer = BackgroundTimer.setTimeout(() => {
+          timer = null
+          let musicInfo = _musicInfo
+          let url = _url
+          let time = _time
+          _musicInfo = null
+          _url = ''
+          _time = 0
+          isDelayRun = false
+          if (musicInfo) fn(musicInfo, url, time)
+        }, delay)
+      } else {
+        isDelayRun = true
+        fn(musicInfo, url, time)
+        delayTimer = BackgroundTimer.setTimeout(() => {
+          delayTimer = null
+          isDelayRun = false
+        }, 500)
+      }
+    },
+    cancel() {
+      if (timer) {
+        BackgroundTimer.clearTimeout(timer)
+        timer = null
+      }
       if (delayTimer) {
         BackgroundTimer.clearTimeout(delayTimer)
         delayTimer = null
       }
-      timer = BackgroundTimer.setTimeout(() => {
-        timer = null
-        let musicInfo = _musicInfo
-        let url = _url
-        let time = _time
-        _musicInfo = null
-        _url = ''
-        _time = 0
-        isDelayRun = false
-        fn(musicInfo!, url, time)
-      }, delay)
-    } else {
-      isDelayRun = true
-      fn(musicInfo, url, time)
-      delayTimer = BackgroundTimer.setTimeout(() => {
-        delayTimer = null
-        isDelayRun = false
-      }, 500)
-    }
+      isDelayRun = false
+      _musicInfo = null
+      _url = ''
+      _time = 0
+      cancelPendingPlayMusic()
+    },
   }
 })((musicInfo, url, time) => {
   handlePlayMusic(musicInfo, url, time)
 })
 
 export const setResource = (musicInfo: LX.Player.PlayMusic, url: string, duration?: number) => {
-  playMusic(musicInfo, url, duration ?? 0)
+  playMusicController.play(musicInfo, url, duration ?? 0)
 }
 
 export const setPlay = async() => TrackPlayer.play()
 export const getPosition = async() => TrackPlayer.getPosition()
 export const getDuration = async() => TrackPlayer.getDuration()
 export const setStop = async() => {
-  await TrackPlayer.stop()
-  if (!isEmpty()) await TrackPlayer.skipToNext()
+  playMusicController.cancel()
+  await TrackPlayer.stop().catch(() => {})
+  if (!isEmpty()) await TrackPlayer.skipToNext().catch(() => {})
 }
 export const setLoop = async(loop: boolean) => TrackPlayer.setRepeatMode(loop ? RepeatMode.Off : RepeatMode.Track)
 
@@ -200,6 +218,8 @@ export const migratePlayerCache = async() => {
 
 export const destroy = async() => {
   if (global.lx.playerStatus.isIniting || !global.lx.playerStatus.isInitialized) return
+  playMusicController.cancel()
+  clearTrackList()
   await TrackPlayer.destroy()
   global.lx.playerStatus.isInitialized = false
 }

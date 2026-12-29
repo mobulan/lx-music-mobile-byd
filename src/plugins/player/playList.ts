@@ -111,6 +111,10 @@ const buildTracks = (musicInfo: LX.Player.PlayMusic, url?: LX.Player.Track['url'
 export const isTempTrack = (trackId: string) => /\/\/default$/.test(trackId)
 
 
+export const clearTrackList = () => {
+  list.splice(0, list.length)
+}
+
 export const getCurrentTrackId = async() => {
   const currentTrackIndex = await TrackPlayer.getCurrentTrack()
   return list[currentTrackIndex]?.id
@@ -181,11 +185,17 @@ const handlePlayMusic = async(musicInfo: LX.Player.PlayMusic, url: string, time:
   }
 
   if (queue.length > 2) {
-    void TrackPlayer.remove(Array(queue.length - 2).fill(null).map((_, i) => i)).then(() => list.splice(0, list.length - 2))
+    const removeCount = queue.length - 2
+    await TrackPlayer.remove(Array(removeCount).fill(null).map((_, i) => i)).then(() => {
+      list.splice(0, removeCount)
+    }).catch(() => {})
   }
 }
 let playPromise = Promise.resolve()
 let actionId = Math.random()
+export const cancelPendingPlayMusic = () => {
+  actionId = Math.random()
+}
 export const playMusic = (musicInfo: LX.Player.PlayMusic, url: string, time: number) => {
   const id = actionId = Math.random()
   void playPromise.finally(() => {

@@ -27,7 +27,7 @@ if (!fs.existsSync(baseJava)) {
 const dspDir = path.join(baseJava, 'dsp')
 fs.mkdirSync(dspDir, { recursive: true })
 
-// 1. Biquad.java
+// 1. Biquad.java (with Nyquist stability guard for <=32kHz streams)
 const biquadJava = `package com.guichaguri.trackplayer.dsp;
 
 final class Biquad {
@@ -53,6 +53,10 @@ final class Biquad {
     public double process(double x0) {
         double y0 = (this.b0 * x0) + (this.b1 * this.x1) + (this.b2 * this.x2)
             - (this.a1 * this.y1) - (this.a2 * this.y2);
+        if (!Double.isFinite(y0)) {
+            reset();
+            return x0;
+        }
         this.x2 = this.x1;
         this.x1 = x0;
         this.y2 = this.y1;
@@ -68,7 +72,8 @@ final class Biquad {
     }
 
     public void setPeaking(double sampleRate, double centerFreq, double gainDb, double q) {
-        if (Math.abs(gainDb) < 0.01d || sampleRate <= 0.0d) {
+        // Guard against Nyquist violation (e.g., 16kHz band on 22.05kHz/24kHz streams)
+        if (Math.abs(gainDb) < 0.01d || sampleRate <= 0.0d || centerFreq <= 0.0d || centerFreq >= sampleRate * 0.45d) {
             resetCoeffs();
             return;
         }
@@ -86,7 +91,7 @@ final class Biquad {
 }
 `
 
-// 2. DspEqualizerProcessor.java (Media3 BaseAudioProcessor)
+// 2. DspEqualizerProcessor.java (per-sink instance, thread-safe volatile snapshot, safe error recovery)
 const dspEqJava = `package com.guichaguri.trackplayer.dsp;
 
 import android.util.Log;
@@ -104,31 +109,60 @@ public class DspEqualizerProcessor extends BaseAudioProcessor {
     private static final double Q = 1.41d;
     private static final String TAG = "DspEq";
 
-    private static DspEqualizerProcessor instance;
+    private static final class ConfigSnapshot {
+        final int version;
+        final boolean enabled;
+        final float[] gains;
+        final boolean allZero;
+
+        ConfigSnapshot(int version, boolean enabled, float[] gains) {
+            this.version = version;
+            this.enabled = enabled;
+            this.gains = gains;
+            boolean zero = true;
+            for (float g : gains) {
+                if (Math.abs(g) > 0.01f) {
+                    zero = false;
+                    break;
+                }
+            }
+            this.allZero = zero;
+        }
+    }
+
+    private static volatile ConfigSnapshot sharedConfig = new ConfigSnapshot(0, false, new float[BAND_COUNT]);
+    private static final Object CONFIG_LOCK = new Object();
+
+    public static void updateEnabled(boolean enabled) {
+        synchronized (CONFIG_LOCK) {
+            ConfigSnapshot prev = sharedConfig;
+            sharedConfig = new ConfigSnapshot(prev.version + 1, enabled, prev.gains);
+        }
+    }
+
+    public static void updateGains(float[] newGains) {
+        float[] copy = new float[BAND_COUNT];
+        if (newGains != null) {
+            for (int i = 0; i < BAND_COUNT; i++) {
+                float val = i < newGains.length ? newGains[i] : 0.0f;
+                copy[i] = Float.isFinite(val) ? Math.max(-15.0f, Math.min(15.0f, val)) : 0.0f;
+            }
+        }
+        synchronized (CONFIG_LOCK) {
+            ConfigSnapshot prev = sharedConfig;
+            sharedConfig = new ConfigSnapshot(prev.version + 1, prev.enabled, copy);
+        }
+    }
+
     private Biquad[][] filters;
-    private volatile boolean enabled = false;
-    private final float[] gains = new float[BAND_COUNT];
+    private int appliedVersion = -1;
     private int channelCount = 2;
     private int sampleRate = 44100;
     private int encoding = C.ENCODING_PCM_16BIT;
     private boolean encodingSupported = true;
-    private volatile int errorStreak = 0;
+    private int errorStreak = 0;
 
-    private DspEqualizerProcessor() {
-    }
-
-    public static synchronized DspEqualizerProcessor getInstance() {
-        if (instance == null) {
-            instance = new DspEqualizerProcessor();
-        }
-        return instance;
-    }
-
-    private boolean allZero() {
-        for (float g : this.gains) {
-            if (Math.abs(g) > 0.01f) return false;
-        }
-        return true;
+    public DspEqualizerProcessor() {
     }
 
     private static boolean isEncodingSupported(int enc) {
@@ -178,18 +212,20 @@ public class DspEqualizerProcessor extends BaseAudioProcessor {
         buf.putShort((short) Math.round(clamped * 32767.0d));
     }
 
-    private synchronized void rebuildFilters() {
-        this.filters = new Biquad[this.channelCount][BAND_COUNT];
+    private void rebuildFilters(ConfigSnapshot cfg) {
+        Biquad[][] next = new Biquad[this.channelCount][BAND_COUNT];
         for (int ch = 0; ch < this.channelCount; ch++) {
             for (int b = 0; b < BAND_COUNT; b++) {
                 Biquad filter = new Biquad();
-                filter.setPeaking(this.sampleRate, FREQUENCIES[b], this.gains[b], Q);
-                this.filters[ch][b] = filter;
+                filter.setPeaking(this.sampleRate, FREQUENCIES[b], cfg.gains[b], Q);
+                next[ch][b] = filter;
             }
         }
+        this.filters = next;
+        this.appliedVersion = cfg.version;
     }
 
-    private synchronized void resetStates() {
+    private void resetStates() {
         if (this.filters != null) {
             for (Biquad[] chFilters : this.filters) {
                 for (Biquad b : chFilters) {
@@ -201,7 +237,7 @@ public class DspEqualizerProcessor extends BaseAudioProcessor {
 
     @Override
     public boolean isActive() {
-        return this.encodingSupported && this.errorStreak < 3;
+        return super.isActive() && this.encodingSupported && this.errorStreak < 3;
     }
 
     @Override
@@ -209,11 +245,12 @@ public class DspEqualizerProcessor extends BaseAudioProcessor {
         this.encoding = inputAudioFormat.encoding;
         this.channelCount = Math.max(1, inputAudioFormat.channelCount);
         this.sampleRate = Math.max(1, inputAudioFormat.sampleRate);
+        this.errorStreak = 0;
         this.encodingSupported = isEncodingSupported(this.encoding)
             && inputAudioFormat.channelCount >= 1
             && inputAudioFormat.sampleRate > 0;
         try {
-            rebuildFilters();
+            rebuildFilters(sharedConfig);
         } catch (Throwable t) {
             this.encodingSupported = false;
             this.filters = null;
@@ -231,6 +268,7 @@ public class DspEqualizerProcessor extends BaseAudioProcessor {
     protected void onReset() {
         resetStates();
         this.filters = null;
+        this.appliedVersion = -1;
     }
 
     @Override
@@ -239,12 +277,14 @@ public class DspEqualizerProcessor extends BaseAudioProcessor {
         if (fmt == null || fmt == AudioFormat.NOT_SET || !inputBuffer.hasRemaining()) {
             return;
         }
+        int startPos = inputBuffer.position();
+        int remaining = inputBuffer.remaining();
         int bytesPerFrame = fmt.bytesPerFrame;
         int channels = fmt.channelCount;
-        int remaining = inputBuffer.remaining();
         int frameCount = remaining / bytesPerFrame;
 
-        if (!this.enabled || allZero() || this.filters == null) {
+        ConfigSnapshot cfg = sharedConfig;
+        if (!cfg.enabled || cfg.allZero || frameCount <= 0) {
             ByteBuffer out = replaceOutputBuffer(remaining);
             out.order(ByteOrder.LITTLE_ENDIAN);
             out.put(inputBuffer);
@@ -253,6 +293,9 @@ public class DspEqualizerProcessor extends BaseAudioProcessor {
         }
 
         try {
+            if (this.filters == null || this.filters.length != channels || this.appliedVersion != cfg.version) {
+                rebuildFilters(cfg);
+            }
             ByteBuffer out = replaceOutputBuffer(frameCount * bytesPerFrame);
             out.order(ByteOrder.LITTLE_ENDIAN);
             inputBuffer.order(ByteOrder.LITTLE_ENDIAN);
@@ -268,30 +311,17 @@ public class DspEqualizerProcessor extends BaseAudioProcessor {
                 }
             }
             out.flip();
-            inputBuffer.position(inputBuffer.limit());
+            inputBuffer.position(startPos + frameCount * bytesPerFrame);
             this.errorStreak = 0;
         } catch (Throwable t) {
             this.errorStreak++;
             Log.w(TAG, "queueInput failed, bypass: " + t.getMessage());
+            inputBuffer.position(startPos);
             ByteBuffer out = replaceOutputBuffer(inputBuffer.remaining());
             out.order(ByteOrder.LITTLE_ENDIAN);
             out.put(inputBuffer);
             out.flip();
         }
-    }
-
-    public synchronized void setEnabled(boolean enabled) {
-        this.enabled = enabled;
-        resetStates();
-    }
-
-    public synchronized void setGains(float[] newGains) {
-        if (newGains != null) {
-            for (int i = 0; i < BAND_COUNT; i++) {
-                this.gains[i] = i < newGains.length ? newGains[i] : 0.0f;
-            }
-        }
-        rebuildFilters();
     }
 }
 `
@@ -310,17 +340,17 @@ public final class DspEqualizerBridge {
     }
 
     public static void setEnabled(boolean enabled) {
-        DspEqualizerProcessor.getInstance().setEnabled(enabled);
+        DspEqualizerProcessor.updateEnabled(enabled);
     }
 
     public static void setGains(float[] gains) {
-        DspEqualizerProcessor.getInstance().setGains(gains);
+        DspEqualizerProcessor.updateGains(gains);
     }
 }
 `
 fs.writeFileSync(path.join(dspDir, 'DspEqualizerBridge.java'), dspBridgeJava, 'utf8')
 
-// 3. Patch MusicManager.java to attach DspEqualizerProcessor
+// 3. Patch MusicManager.java to attach a fresh DspEqualizerProcessor per DefaultAudioSink
 const musicManagerPath = path.join(baseJava, 'service', 'MusicManager.java')
 let mm = fs.readFileSync(musicManagerPath, 'utf8')
 if (!mm.includes('DspEqualizerProcessor')) {
@@ -341,13 +371,17 @@ import com.guichaguri.trackplayer.dsp.DspEqualizerProcessor;`,
                 return new DefaultAudioSink.Builder(context)
                     .setEnableFloatOutput(enableFloatOutput)
                     .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
-                    .setAudioProcessors(new AudioProcessor[]{DspEqualizerProcessor.getInstance()})
+                    .setAudioProcessors(new AudioProcessor[]{new DspEqualizerProcessor()})
                     .build();
             }
         };`,
   )
   fs.writeFileSync(musicManagerPath, mm, 'utf8')
-  console.log('[patch-track-player] Patched MusicManager.java (DspEqualizerProcessor)')
+  console.log('[patch-track-player] Patched MusicManager.java (per-sink DspEqualizerProcessor)')
+} else if (mm.includes('DspEqualizerProcessor.getInstance()')) {
+  mm = mm.replace('DspEqualizerProcessor.getInstance()', 'new DspEqualizerProcessor()')
+  fs.writeFileSync(musicManagerPath, mm, 'utf8')
+  console.log('[patch-track-player] Upgraded MusicManager.java to per-sink DspEqualizerProcessor')
 }
 
 // 4. Patch MetadataManager.java for BYD DiLink SR mini-card & steering wheel keys
@@ -407,7 +441,9 @@ if (!mdm.includes('session.setSessionActivity')) {
         prevMetadata.putString("android.media.metadata.LYRICS", lrc == null ? "" : lrc);
       }
       session.setMetadata(prevMetadata.build());
-      updatePlaybackState(manager.getPlayback());
+      if (manager.getPlayback() != null) {
+        updatePlaybackState(manager.getPlayback());
+      }
       updateNotification();
     }`,
   )
@@ -425,6 +461,13 @@ if (!mdm.includes('session.setSessionActivity')) {
   )
   fs.writeFileSync(metadataManagerPath, mdm, 'utf8')
   console.log('[patch-track-player] Patched MetadataManager.java (BYD sessionActivity, artwork, updateTitles)')
+} else if (mdm.includes('updatePlaybackState(manager.getPlayback());') && !mdm.includes('if (manager.getPlayback() != null)')) {
+  mdm = mdm.replace(
+    'updatePlaybackState(manager.getPlayback());',
+    'if (manager.getPlayback() != null) {\n        updatePlaybackState(manager.getPlayback());\n      }',
+  )
+  fs.writeFileSync(metadataManagerPath, mdm, 'utf8')
+  console.log('[patch-track-player] Added null guard in MetadataManager.updateTitles')
 }
 
 // 5. Patch TrackMetadata.java so local file:// artwork doesn't break BYD launcher URI loading
@@ -444,6 +487,36 @@ if (!tm.includes('!artUriStr.startsWith("file://")')) {
   )
   fs.writeFileSync(trackMetaPath, tm, 'utf8')
   console.log('[patch-track-player] Patched TrackMetadata.java (local file:// artwork URI safety)')
+}
+
+// 6. Patch MusicModule.java to use startForegroundService on API 26+ (prevent background startService crash)
+const musicModulePath = path.join(baseJava, 'module', 'MusicModule.java')
+let modSrc = fs.readFileSync(musicModulePath, 'utf8')
+if (!modSrc.includes('startForegroundService')) {
+  if (!modSrc.includes('androidx.core.content.ContextCompat')) {
+    modSrc = modSrc.replace(
+      'import android.content.Intent;',
+      'import android.content.Intent;\nimport androidx.core.content.ContextCompat;',
+    )
+  }
+  modSrc = modSrc.replace(
+    'context.startService(intent);',
+    'ContextCompat.startForegroundService(context, intent);',
+  )
+  fs.writeFileSync(musicModulePath, modSrc, 'utf8')
+  console.log('[patch-track-player] Patched MusicModule.java (startForegroundService for API 26+)')
+}
+
+// 7. Patch MusicService.java to avoid recreating MusicManager on repeated onStartCommand calls
+const musicServicePath = path.join(baseJava, 'service', 'MusicService.java')
+let svcSrc = fs.readFileSync(musicServicePath, 'utf8')
+if (svcSrc.includes('manager = new MusicManager(this);') && !svcSrc.includes('if (manager == null)')) {
+  svcSrc = svcSrc.replace(
+    '        manager = new MusicManager(this);\n        handler = new Handler();',
+    '        if (manager == null) {\n            manager = new MusicManager(this);\n        }\n        if (handler == null) {\n            handler = new Handler();\n        }',
+  )
+  fs.writeFileSync(musicServicePath, svcSrc, 'utf8')
+  console.log('[patch-track-player] Patched MusicService.java (idempotent manager init)')
 }
 
 console.log('[patch-track-player] Done.')

@@ -523,7 +523,7 @@
   "setting_play_fixed_notification_title_tip": "開啟後，狀態列及比亞迪三七分割小窗始終顯示歌名與歌手，不會被歌詞取代；App 內仍正常載入並顯示歌詞",
   "setting_player_show_voice_tip": "語音提示",
   "setting_player_audio_guard": "車機音訊焦點守護 (AudioGuard)",
-  "setting_player_audio_guard_tip": "開啟後，在導航播報時自動壓低音量、藍牙通話或小迪語音打斷後自動恢復播放，減少比亞迪車機搶佔音源導致的靜默暫停",
+  "setting_player_audio_guard_tip": "開啟後，在比亞迪車機藍牙通話結束後自動恢復音樂播放（不干預播放器原生音訊焦點）",
   "user_api_btn_import_lan": "手機局域網掃碼匯入",
   "user_api_import_lan_tip": "確保手機與車機連接同一網絡（同一 WiFi 或車機熱點），用手機相機掃描下方二維碼，在打開的網頁中選擇 .js 自訂源檔案上傳",
   "user_api_import_lan_url_tip": "也可在手機瀏覽器打開：",

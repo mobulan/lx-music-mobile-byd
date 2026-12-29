@@ -1,5 +1,6 @@
 import playerActions from '@/store/player/action'
 import playerState from '@/store/player/state'
+import { LIST_IDS } from '@/config/constant'
 import { playQueueEngine } from '@/plugins/playQueue'
 import { playNext } from './player'
 
@@ -10,12 +11,13 @@ import { playNext } from './player'
  */
 export const addTempPlayList = (list: LX.Player.TempPlayListItem[]) => {
   if (!list.length) return
+  const insertNext = list.some(item => item.isTop)
   playQueueEngine.enqueueUpNext(
     list.map(item => ({
-      listId: item.listId ?? 'default',
+      listId: item.listId ?? LIST_IDS.DEFAULT,
       musicInfo: item.musicInfo,
     })),
-    'afterUpNext',
+    insertNext ? 'next' : 'afterUpNext',
   )
   if (!playerState.playMusicInfo.musicInfo) void playNext()
 }

@@ -1,9 +1,8 @@
 import { memo, useState } from 'react'
-import { TouchableOpacity, View } from 'react-native'
+import { StyleSheet, TouchableOpacity, View } from 'react-native'
 import Text from '@/components/common/Text'
 import { Icon } from '@/components/common/Icon'
 import { useTheme } from '@/store/theme/hook'
-import { createStyle } from '@/utils/tools'
 import QueueTabView from './QueueTabView'
 import HistoryTabView from './HistoryTabView'
 import AllSongsTabView from './AllSongsTabView'
@@ -71,7 +70,7 @@ export default memo(({ initialTab = 'queue', compact = false, onClose }: QueuePa
   )
 })
 
-const styles = createStyle({
+const styles = StyleSheet.create({
   container: {
     flex: 1,
     overflow: 'hidden',
@@ -81,7 +80,7 @@ const styles = createStyle({
     alignItems: 'center',
     borderBottomWidth: 1,
     paddingHorizontal: 6,
-    height: 44,
+    height: 40,
   },
   tabBtn: {
     flex: 1,

@@ -523,7 +523,7 @@
   "setting_play_fixed_notification_title_tip": "Always show song title and artist in the notification and BYD split-screen mini-card instead of replacing them with lyrics; in-app lyrics still fetch and display normally.",
   "setting_player_show_voice_tip": "Voice command tips",
   "setting_player_audio_guard": "Car Audio Focus Guard (AudioGuard)",
-  "setting_player_audio_guard_tip": "Automatically duck volume during navigation prompts and resume playback after Bluetooth calls or voice assistant interruptions on BYD head units.",
+  "setting_player_audio_guard_tip": "Automatically resume playback after Bluetooth phone calls on BYD head units without interfering with ExoPlayer native audio focus.",
   "user_api_btn_import_lan": "Import via Phone QR Code (LAN)",
   "user_api_import_lan_tip": "Connect your phone and head unit to the same WiFi or hotspot, scan the QR code, and upload your .js custom source file.",
   "user_api_import_lan_url_tip": "Or open in phone browser:",

@@ -3,6 +3,7 @@ import type {
   PlayHistoryEntry,
   PlayQueueSnapshot,
   PlayStatRecord,
+  QueueItem,
   SmartPlaylistRule,
 } from './types'
 
@@ -17,11 +18,40 @@ export const MAX_HISTORY_ITEMS = 500
 export const MAX_STATS_ITEMS = 2000
 export const MAX_PERSISTED_QUEUE = 1000
 
+const isValidMusicItem = (m: any): boolean => {
+  if (!m || typeof m !== 'object') return false
+  if ('progress' in m) {
+    return Boolean(m.id && m.metadata?.musicInfo?.id)
+  }
+  return Boolean(m.id && typeof m.name === 'string')
+}
+
+const isValidQueueItem = (item: any): item is QueueItem => {
+  return Boolean(
+    item &&
+    typeof item === 'object' &&
+    typeof item.uid === 'string' &&
+    typeof item.listId === 'string' &&
+    isValidMusicItem(item.musicInfo),
+  )
+}
+
 export const loadQueueSnapshot = async(): Promise<PlayQueueSnapshot | null> => {
   try {
     const raw = await getData<PlayQueueSnapshot>(STORAGE_KEYS.QUEUE)
-    if (!raw || !Array.isArray(raw.queue)) return null
-    return raw
+    if (!raw || typeof raw !== 'object' || !Array.isArray(raw.queue)) return null
+    const validQueue = raw.queue.filter(isValidQueueItem)
+    if (!validQueue.length) return null
+    const safeIdx = typeof raw.currentIndex === 'number' && Number.isFinite(raw.currentIndex)
+      ? Math.min(Math.max(0, raw.currentIndex), validQueue.length - 1)
+      : 0
+    return {
+      queue: validQueue,
+      currentIndex: safeIdx,
+      sourceListId: typeof raw.sourceListId === 'string' ? raw.sourceListId : null,
+      sourceLabel: typeof raw.sourceLabel === 'string' ? raw.sourceLabel : '',
+      isShuffled: Boolean(raw.isShuffled),
+    }
   } catch {
     return null
   }
@@ -46,7 +76,12 @@ export const saveQueueSnapshot = async(snapshot: PlayQueueSnapshot): Promise<voi
 export const loadPlayHistory = async(): Promise<PlayHistoryEntry[]> => {
   try {
     const raw = await getData<PlayHistoryEntry[]>(STORAGE_KEYS.HISTORY)
-    return Array.isArray(raw) ? raw : []
+    if (!Array.isArray(raw)) return []
+    return raw.filter(
+      (h): h is PlayHistoryEntry => Boolean(
+        h && typeof h === 'object' && typeof h.id === 'string' && isValidMusicItem(h.musicInfo) && typeof h.playedAt === 'number',
+      ),
+    )
   } catch {
     return []
   }
@@ -61,7 +96,14 @@ export const savePlayHistory = async(history: PlayHistoryEntry[]): Promise<void>
 export const loadPlayStats = async(): Promise<Record<string, PlayStatRecord>> => {
   try {
     const raw = await getData<Record<string, PlayStatRecord>>(STORAGE_KEYS.STATS)
-    return raw && typeof raw === 'object' ? raw : {}
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {}
+    const clean: Record<string, PlayStatRecord> = {}
+    for (const [k, v] of Object.entries(raw)) {
+      if (v && typeof v === 'object' && typeof v.playCount === 'number' && isValidMusicItem(v.musicInfo)) {
+        clean[k] = v
+      }
+    }
+    return clean
   } catch {
     return {}
   }
@@ -86,7 +128,10 @@ export const savePlayStats = async(stats: Record<string, PlayStatRecord>): Promi
 export const loadCustomSmartRules = async(): Promise<SmartPlaylistRule[]> => {
   try {
     const raw = await getData<SmartPlaylistRule[]>(STORAGE_KEYS.SMART_RULES)
-    return Array.isArray(raw) ? raw : []
+    if (!Array.isArray(raw)) return []
+    return raw.filter(
+      (r): r is SmartPlaylistRule => Boolean(r && typeof r === 'object' && typeof r.id === 'string' && typeof r.name === 'string'),
+    )
   } catch {
     return []
   }

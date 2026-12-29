@@ -1,142 +1,262 @@
-import { memo, useState, useRef, useMemo, useEffect, useCallback } from 'react'
-import { View, AppState } from 'react-native'
-
-import Header from './components/Header'
-// import Aside from './components/Aside'
-// import Main from './components/Main'
-import Player from './Player'
-import PagerView, { type PagerViewOnPageSelectedEvent } from 'react-native-pager-view'
-import Pic from './Pic'
-import Lyric from './Lyric'
+import { memo, useCallback, useEffect, useRef, useState } from 'react'
+import { AppState, type LayoutChangeEvent, StyleSheet, TouchableOpacity, View } from 'react-native'
+import { pop } from '@/navigation'
+import Image from '@/components/common/Image'
+import { Icon } from '@/components/common/Icon'
 import { QueuePanel } from '@/plugins/playQueue'
-import { screenkeepAwake, screenUnkeepAwake } from '@/utils/nativeModules/utils'
+import { usePlayerMusicInfo } from '@/store/player/hook'
+import { useStatusbarHeight } from '@/store/common/hook'
+import { useTheme } from '@/store/theme/hook'
 import commonState, { type InitState as CommonState } from '@/store/common/state'
-import { createStyle } from '@/utils/tools'
-// import { useTheme } from '@/store/theme/hook'
+import { NAV_SHEAR_NATIVE_IDS } from '@/config/constant'
+import { screenkeepAwake, screenUnkeepAwake } from '@/utils/nativeModules/utils'
+import AppleLyricView from '../AppleMusic/AppleLyricView'
+import {
+  AppleBottomToolbar,
+  AppleProgressSection,
+  AppleTrackMetaRow,
+  AppleTransportRow,
+} from '../AppleMusic/AppleControls'
 
-const LyricPage = ({ activeIndex }: { activeIndex: number }) => {
-  const initedRef = useRef(false)
-  const lyric = useMemo(() => <Lyric />, [])
-  switch (activeIndex) {
-    // case 3:
-    case 1:
-      if (!initedRef.current) initedRef.current = true
-      return lyric
-    default:
-      return initedRef.current ? lyric : null
-  }
-  // return activeIndex == 0 || activeIndex == 1 ? setting : null
-}
+type VerticalViewMode = 'cover' | 'lyrics' | 'queue'
 
-const QueuePage = ({ activeIndex }: { activeIndex: number }) => {
-  const initedRef = useRef(false)
-  const panel = useMemo(() => <QueuePanel initialTab="queue" compact />, [])
-  if (activeIndex === 2) {
-    if (!initedRef.current) initedRef.current = true
-    return panel
-  }
-  return initedRef.current ? panel : null
-}
+export default memo(({
+  componentId: _componentId,
+  onOpenMore,
+}: {
+  componentId: string
+  onOpenMore: () => void
+}) => {
+  const theme = useTheme()
+  const musicInfo = usePlayerMusicInfo()
+  const statusBarHeight = useStatusbarHeight()
 
-// global.iskeep = false
-export default memo(({ componentId }: { componentId: string }) => {
-  // const theme = useTheme()
-  const [pageIndex, setPageIndex] = useState(0)
-  const showLyricRef = useRef(false)
-  const pagerRef = useRef<PagerView>(null)
+  const [viewMode, setViewMode] = useState<VerticalViewMode>('cover')
+  const [artBoxSize, setArtBoxSize] = useState({ width: 0, height: 0 })
+  const isLyricsRef = useRef(false)
 
-  const handleToggleQueue = useCallback(() => {
-    const target = pageIndex === 2 ? 0 : 2
-    pagerRef.current?.setPage(target)
-  }, [pageIndex])
-
-  const onPageSelected = ({ nativeEvent }: PagerViewOnPageSelectedEvent) => {
-    setPageIndex(nativeEvent.position)
-    showLyricRef.current = nativeEvent.position == 1
-    if (showLyricRef.current) {
+  useEffect(() => {
+    isLyricsRef.current = viewMode === 'lyrics'
+    if (viewMode === 'lyrics') {
       screenkeepAwake()
     } else {
       screenUnkeepAwake()
     }
-  }
+  }, [viewMode])
 
   useEffect(() => {
-    let appstateListener = AppState.addEventListener('change', (state) => {
-      switch (state) {
-        case 'active':
-          if (showLyricRef.current && !commonState.componentIds.comment) screenkeepAwake()
-          break
-        case 'background':
-          screenUnkeepAwake()
-          break
+    const appStateSub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') {
+        if (isLyricsRef.current && !commonState.componentIds.comment) screenkeepAwake()
+      } else if (state === 'background') {
+        screenUnkeepAwake()
       }
     })
 
     const handleComponentIdsChange = (ids: CommonState['componentIds']) => {
       if (ids.comment) screenUnkeepAwake()
-      else if (AppState.currentState == 'active') screenkeepAwake()
+      else if (AppState.currentState === 'active' && isLyricsRef.current) screenkeepAwake()
     }
 
     global.state_event.on('componentIdsUpdated', handleComponentIdsChange)
-
     return () => {
       global.state_event.off('componentIdsUpdated', handleComponentIdsChange)
-      appstateListener.remove()
+      appStateSub.remove()
       screenUnkeepAwake()
     }
-  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
+  const handleBack = useCallback(() => {
+    if (commonState.componentIds.playDetail) {
+      void pop(commonState.componentIds.playDetail)
+    }
+  }, [])
+
+  const handleToggleLyrics = useCallback(() => {
+    setViewMode(m => (m === 'lyrics' ? 'cover' : 'lyrics'))
+  }, [])
+
+  const handleToggleQueue = useCallback(() => {
+    setViewMode(m => (m === 'queue' ? 'cover' : 'queue'))
+  }, [])
+
+  const handleReturnCover = useCallback(() => {
+    setViewMode('cover')
+  }, [])
+
+  const handleArtBoxLayout = useCallback((e: LayoutChangeEvent) => {
+    const { width, height } = e.nativeEvent.layout
+    if (width > 20 && height > 20) {
+      setArtBoxSize(prev => (
+        Math.abs(prev.width - width) > 2 || Math.abs(prev.height - height) > 2
+          ? { width, height }
+          : prev
+      ))
+    }
+  }, [])
+
+  const coverSize = artBoxSize.width > 0 && artBoxSize.height > 0
+    ? Math.min(420, Math.floor(Math.min(artBoxSize.width * 0.86, artBoxSize.height * 0.90)))
+    : 180
+
   return (
-    <>
-      <Header showQueue={pageIndex === 2} onToggleQueue={handleToggleQueue} />
-      <View style={styles.container}>
-        <PagerView
-          ref={pagerRef}
-          onPageSelected={onPageSelected}
-          // onPageScrollStateChanged={onPageScrollStateChanged}
-          style={styles.pagerView}
-        >
-          <View collapsable={false}>
-            <Pic componentId={componentId} />
-          </View>
-          <View collapsable={false}>
-            <LyricPage activeIndex={pageIndex} />
-          </View>
-          <View collapsable={false}>
-            <QueuePage activeIndex={pageIndex} />
-          </View>
-        </PagerView>
-        {/* <View style={styles.pageIndicator} nativeID={NAV_SHEAR_NATIVE_IDS.playDetail_pageIndicator}>
-          <View style={{ ...styles.pageIndicatorItem, backgroundColor: pageIndex == 0 ? theme['c-primary-light-100-alpha-700'] : theme['c-primary-alpha-900'] }}></View>
-          <View style={{ ...styles.pageIndicatorItem, backgroundColor: pageIndex == 1 ? theme['c-primary-light-100-alpha-700'] : theme['c-primary-alpha-900'] }}></View>
-        </View> */}
-        <Player />
+    <View style={{ ...styles.root, paddingTop: statusBarHeight }}>
+      {/* Minimal Apple Music style dismiss grabber bar (no clutter competing with title) */}
+      <View style={styles.topBar} nativeID={NAV_SHEAR_NATIVE_IDS.playDetail_header}>
+        <TouchableOpacity style={styles.backBtn} activeOpacity={0.6} onPress={handleBack}>
+          <Icon name="chevron-left" size={18} color={theme['c-font-label']} />
+        </TouchableOpacity>
+        <TouchableOpacity style={styles.grabberHitArea} activeOpacity={0.7} onPress={handleBack}>
+          <View style={{ ...styles.grabberPill, backgroundColor: theme['c-border-background'] }} />
+        </TouchableOpacity>
+        <View style={styles.topBarSpacer} />
       </View>
-    </>
+
+      {/* Main dynamic region: Cover | Lyrics | Queue */}
+      <View style={styles.mainRegion}>
+        {viewMode === 'cover'
+          ? (
+            <View style={styles.coverView}>
+              <View style={styles.artContainer} onLayout={handleArtBoxLayout}>
+                {coverSize >= 48
+                  ? (
+                    <TouchableOpacity
+                      activeOpacity={0.92}
+                      onPress={handleToggleLyrics}
+                      style={{
+                        ...styles.artCard,
+                        width: coverSize,
+                        height: coverSize,
+                        backgroundColor: theme['c-button-background'],
+                      }}
+                    >
+                      <Image
+                        url={musicInfo.pic}
+                        nativeID={NAV_SHEAR_NATIVE_IDS.playDetail_pic}
+                        style={{ width: coverSize, height: coverSize, borderRadius: 14 }}
+                      />
+                    </TouchableOpacity>
+                    )
+                  : null}
+              </View>
+              <AppleTrackMetaRow variant="large" onPressMore={onOpenMore} />
+            </View>
+            )
+          : null}
+
+        {viewMode === 'lyrics'
+          ? (
+            <View style={styles.subView}>
+              <AppleTrackMetaRow
+                variant="mini"
+                onPressThumb={handleReturnCover}
+                onPressMore={onOpenMore}
+              />
+              <AppleLyricView compact />
+            </View>
+            )
+          : null}
+
+        {viewMode === 'queue'
+          ? (
+            <View style={styles.subView}>
+              <AppleTrackMetaRow
+                variant="mini"
+                onPressThumb={handleReturnCover}
+                onPressMore={onOpenMore}
+              />
+              <View style={styles.queueWrap}>
+                <QueuePanel initialTab="queue" compact />
+              </View>
+            </View>
+            )
+          : null}
+      </View>
+
+      {/* Pixel-locked Apple Music bottom control dock across all 3 views */}
+      <View style={styles.bottomDock} nativeID={NAV_SHEAR_NATIVE_IDS.playDetail_player}>
+        <AppleProgressSection />
+        <AppleTransportRow compact />
+        <AppleBottomToolbar
+          lyricsActive={viewMode === 'lyrics'}
+          queueActive={viewMode === 'queue'}
+          onToggleLyrics={handleToggleLyrics}
+          onToggleQueue={handleToggleQueue}
+        />
+      </View>
+    </View>
   )
 })
 
-const styles = createStyle({
-  container: {
+const styles = StyleSheet.create({
+  root: {
     flex: 1,
     flexDirection: 'column',
   },
-  pagerView: {
-    flex: 1,
+  topBar: {
+    height: 30,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 8,
   },
-  // pageIndicator: {
-  //   flex: 0,
-  //   flexDirection: 'row',
-  //   justifyContent: 'center',
-  //   paddingTop: 10,
-  //   // backgroundColor: 'rgba(0,0,0,0.1)',
-  // },
-  // pageIndicatorItem: {
-  //   height: 3,
-  //   width: '5%',
-  //   marginLeft: 2,
-  //   marginRight: 2,
-  //   borderRadius: 2,
-  // },
+  backBtn: {
+    width: 34,
+    height: 30,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  grabberHitArea: {
+    flex: 1,
+    height: 30,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  grabberPill: {
+    width: 38,
+    height: 4,
+    borderRadius: 2,
+    opacity: 0.75,
+  },
+  topBarSpacer: {
+    width: 34,
+  },
+  mainRegion: {
+    flex: 1,
+    minHeight: 0,
+  },
+  coverView: {
+    flex: 1,
+    minHeight: 0,
+    flexDirection: 'column',
+    justifyContent: 'space-between',
+  },
+  artContainer: {
+    flex: 1,
+    minHeight: 0,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 14,
+    paddingVertical: 4,
+  },
+  artCard: {
+    borderRadius: 14,
+    overflow: 'hidden',
+    elevation: 5,
+  },
+  subView: {
+    flex: 1,
+    minHeight: 0,
+    flexDirection: 'column',
+  },
+  queueWrap: {
+    flex: 1,
+    minHeight: 0,
+  },
+  bottomDock: {
+    flexGrow: 0,
+    flexShrink: 0,
+    width: '100%',
+    paddingTop: 0,
+  },
 })

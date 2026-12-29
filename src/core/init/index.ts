@@ -23,11 +23,11 @@ import { cheatTip } from '@/utils/tools'
 let isFirstPush = true
 let isVoiceInited = false
 const handlePushedHomeScreen = async() => {
-  await cheatTip()
   if (!isVoiceInited) {
     isVoiceInited = true
     void initVoiceCommand()
   }
+  await cheatTip()
   if (settingState.setting['common.isAgreePact']) {
     if (isFirstPush) {
       isFirstPush = false

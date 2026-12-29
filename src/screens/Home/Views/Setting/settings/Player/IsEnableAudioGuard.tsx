@@ -5,14 +5,12 @@ import { createStyle } from '@/utils/tools'
 import { useI18n } from '@/lang'
 import { updateSetting } from '@/core/common'
 import { useSettingValue } from '@/store/setting/hook'
-import { syncAudioGuardEnabled } from '@/core/init/audioGuard'
 
 export default memo(() => {
   const t = useI18n()
   const isEnableAudioGuard = useSettingValue('player.isEnableAudioGuard')
   const onChange = (checked: boolean) => {
     updateSetting({ 'player.isEnableAudioGuard': checked })
-    syncAudioGuardEnabled(checked)
   }
 
   return (

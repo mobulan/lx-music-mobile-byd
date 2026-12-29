@@ -7,7 +7,10 @@ import org.json.JSONObject;
 public final class VoicePendingStore {
   private static final String PREF_NAME = "voice_pending";
   private static final String KEY = "command";
+  private static final String KEY_TS = "command_ts";
+  private static final long PENDING_TTL_MS = 60_000L;
   private static String sPending;
+  private static long sPendingTs;
 
   private VoicePendingStore() {
   }
@@ -18,17 +21,25 @@ public final class VoicePendingStore {
 
   public static synchronized void clear(Context context) {
     sPending = null;
-    prefs(context).edit().remove(KEY).apply();
+    sPendingTs = 0L;
+    prefs(context).edit().remove(KEY).remove(KEY_TS).apply();
   }
 
   public static synchronized String consume(Context context) {
     String cmd = sPending;
+    long ts = sPendingTs;
     if (cmd == null) {
-      cmd = prefs(context).getString(KEY, null);
+      SharedPreferences sp = prefs(context);
+      cmd = sp.getString(KEY, null);
+      ts = sp.getLong(KEY_TS, 0L);
     }
     sPending = null;
+    sPendingTs = 0L;
     if (cmd != null) {
-      prefs(context).edit().remove(KEY).apply();
+      prefs(context).edit().remove(KEY).remove(KEY_TS).apply();
+      if (ts > 0L && (System.currentTimeMillis() - ts) > PENDING_TTL_MS) {
+        return null;
+      }
     }
     return cmd;
   }
@@ -41,8 +52,10 @@ public final class VoicePendingStore {
       if (artist != null) json.put("artist", artist);
       if (playerAction != null) json.put("playerAction", playerAction);
       String serialized = json.toString();
+      long now = System.currentTimeMillis();
       sPending = serialized;
-      prefs(context).edit().putString(KEY, serialized).apply();
+      sPendingTs = now;
+      prefs(context).edit().putString(KEY, serialized).putLong(KEY_TS, now).apply();
     } catch (Exception ignored) {
     }
   }

@@ -25,7 +25,7 @@ export default memo(({ active, compact = false }: { active: boolean, compact?: b
     if (!filtered.length) return
     void playQueueEngine.playCustomTracks(
       filtered.map(f => ({ listId: f.listId, musicInfo: f.musicInfo })),
-      0,
+      shuffle ? -1 : 0,
       { sourceLabel: keyword.trim() ? `全部歌曲·${keyword.trim()}` : '全部歌曲', shuffle },
     )
     toast(shuffle ? `已随机规划 ${filtered.length} 首歌曲` : `已顺序规划 ${filtered.length} 首歌曲`)

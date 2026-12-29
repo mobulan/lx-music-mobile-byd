@@ -18,25 +18,25 @@ export default memo(() => {
   const currentHeightRef = useRef(commonState.statusbarHeight)
   const sizeRef = useRef([0, 0])
   const dimensionsChangedRef = useRef(true)
+  const layoutSeqRef = useRef(0)
   const handleLayout = useCallback(({ nativeEvent: { layout } }: LayoutChangeEvent | { nativeEvent: { layout: { width: number, height: number } } }) => {
     // console.log('handleLayout')
     const prevSize = windowSizeTools.getSize()
     const layoutChanged = Math.abs(prevSize.width - layout.width) > 2 || Math.abs(prevSize.height - layout.height) > 2
     if (!dimensionsChangedRef.current && !layoutChanged) return
+    dimensionsChangedRef.current = false
+    if (layout.width > 0 && layout.height > 0 && (prevSize.width != layout.width || prevSize.height != layout.height)) {
+      windowSizeTools.setWindowSize(layout.width, layout.height)
+    }
+    const seq = ++layoutSeqRef.current
     void getWindowSize().then(size => {
-      dimensionsChangedRef.current = false
-      // console.log(layout, size)
+      if (seq !== layoutSeqRef.current) return
       sizeRef.current = [size.height, layout.height]
       const height = getStatusbarHeight(size.height, layout.height)
 
       if (currentHeightRef.current != height) {
         currentHeightRef.current = height
         setStatusbarHeight(height)
-      }
-      // console.log(layout, size)
-      const currentSize = windowSizeTools.getSize()
-      if (currentSize.width != layout.width || currentSize.height != layout.height) {
-        windowSizeTools.setWindowSize(layout.width, layout.height)
       }
     })
   }, [])

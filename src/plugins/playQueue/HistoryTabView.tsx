@@ -48,7 +48,7 @@ export default memo(({ compact = false }: { compact?: boolean }) => {
 
   const handlePlayAll = useCallback((shuffle: boolean) => {
     if (!deduplicatedTracks.length) return
-    void playQueueEngine.playCustomTracks(deduplicatedTracks, 0, {
+    void playQueueEngine.playCustomTracks(deduplicatedTracks, shuffle ? -1 : 0, {
       sourceLabel: '全局播放历史',
       shuffle,
     })

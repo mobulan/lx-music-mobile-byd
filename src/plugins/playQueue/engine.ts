@@ -1,4 +1,5 @@
-import { SPLIT_CHAR } from '@/config/constant'
+import BackgroundTimer from 'react-native-background-timer'
+import { LIST_IDS, SPLIT_CHAR } from '@/config/constant'
 import { state as dislikeState } from '@/store/dislikeList'
 import settingState from '@/store/setting/state'
 import {
@@ -12,6 +13,7 @@ import {
   loadPlayStats,
   loadQueueSnapshot,
   MAX_HISTORY_ITEMS,
+  MAX_STATS_ITEMS,
   saveCustomSmartRules,
   savePlayHistory,
   savePlayStats,
@@ -67,8 +69,8 @@ class PlayQueueEngine {
   private readonly historyListeners = new Set<Listener>()
   private readonly smartListeners = new Set<Listener>()
 
-  private persistQueueTimer: ReturnType<typeof setTimeout> | null = null
-  private persistHistoryTimer: ReturnType<typeof setTimeout> | null = null
+  private persistQueueTimer: number | null = null
+  private persistHistoryTimer: number | null = null
 
   private initialized = false
   private playEntryHandler: ((item: QueueItem) => Promise<void>) | null = null
@@ -135,16 +137,16 @@ class PlayQueueEngine {
   }
 
   private schedulePersistQueue() {
-    if (this.persistQueueTimer) clearTimeout(this.persistQueueTimer)
-    this.persistQueueTimer = setTimeout(() => {
+    if (this.persistQueueTimer != null) BackgroundTimer.clearTimeout(this.persistQueueTimer)
+    this.persistQueueTimer = BackgroundTimer.setTimeout(() => {
       this.persistQueueTimer = null
       void saveQueueSnapshot(this.getSnapshot())
     }, 500)
   }
 
   private schedulePersistHistory() {
-    if (this.persistHistoryTimer) clearTimeout(this.persistHistoryTimer)
-    this.persistHistoryTimer = setTimeout(() => {
+    if (this.persistHistoryTimer != null) BackgroundTimer.clearTimeout(this.persistHistoryTimer)
+    this.persistHistoryTimer = BackgroundTimer.setTimeout(() => {
       this.persistHistoryTimer = null
       void Promise.all([
         savePlayHistory(this.history),
@@ -239,16 +241,9 @@ class PlayQueueEngine {
       else headWrap.push(entry)
     }
 
-    let upcoming: QueueItem[]
-    if (shuffle) {
-      upcoming = fisherYatesShuffle([...tail, ...headWrap])
-    } else if (playMode === 'list') {
-      // Strictly sequential from startIndex to end of list
-      upcoming = tail
-    } else {
-      // listLoop / singleLoop / none: plan full cycle so entire playlist is visible & reorderable
-      upcoming = [...tail, ...headWrap]
-    }
+    const upcoming = shuffle
+      ? fisherYatesShuffle([...tail, ...headWrap])
+      : [...tail, ...headWrap]
 
     this.queue = [currentItem, ...upcoming]
     this.currentIndex = 0
@@ -347,13 +342,6 @@ class PlayQueueEngine {
       return
     }
 
-    let insertAt = this.currentIndex + 1
-    if (position === 'afterUpNext') {
-      while (insertAt < this.queue.length && this.queue[insertAt].isUpNext) {
-        insertAt++
-      }
-    }
-
     // Deduplicate only within the upcoming Up Next section
     const newIds = new Set(newEntries.map(e => e.musicInfo.id))
     const before = this.queue.slice(0, this.currentIndex + 1)
@@ -378,10 +366,16 @@ class PlayQueueEngine {
    */
   peekNext(togglePlayMethod: LX.AppSetting['player.togglePlayMethod']): QueueItem | null {
     if (this.queue.length === 0) return null
+    if (togglePlayMethod === 'none') return null
     if (this.currentIndex < 0) return this.queue[0]
     if (togglePlayMethod === 'singleLoop') return this.queue[this.currentIndex]
     if (this.currentIndex + 1 < this.queue.length) {
-      return this.queue[this.currentIndex + 1]
+      const cur = this.queue[this.currentIndex]
+      const nxt = this.queue[this.currentIndex + 1]
+      if (togglePlayMethod === 'list' && !nxt.isUpNext && !cur.isUpNext && nxt.originOrder < cur.originOrder) {
+        return null
+      }
+      return nxt
     }
     if (togglePlayMethod === 'listLoop' || togglePlayMethod === 'random') {
       return this.queue[0]
@@ -410,6 +404,11 @@ class PlayQueueEngine {
     }
 
     if (this.currentIndex + 1 < this.queue.length) {
+      const cur = this.queue[this.currentIndex]
+      const nxt = this.queue[this.currentIndex + 1]
+      if (isAutoToggle && togglePlayMethod === 'list' && !nxt.isUpNext && !cur.isUpNext && nxt.originOrder < cur.originOrder) {
+        return null
+      }
       this.currentIndex += 1
       // Mark consumed Up Next item as played (no longer pending up-next)
       if (this.queue[this.currentIndex].isUpNext) {
@@ -516,8 +515,12 @@ class PlayQueueEngine {
     ) return
 
     const next = [...this.queue]
+    const targetFlag = next[toIndex].isUpNext
     const [moved] = next.splice(fromIndex, 1)
-    next.splice(toIndex, 0, moved)
+    const adjusted = fromIndex > this.currentIndex && toIndex > this.currentIndex
+      ? { ...moved, isUpNext: targetFlag }
+      : moved
+    next.splice(toIndex, 0, adjusted)
 
     // Keep currentIndex tracking the exact same playing track
     if (fromIndex < this.currentIndex && toIndex >= this.currentIndex) {
@@ -527,6 +530,39 @@ class PlayQueueEngine {
     }
     this.queue = next
     this.notifyQueue()
+  }
+
+  /**
+   * Purge a track by music ID (e.g., when disliked or deleted from active list).
+   * Returns true if the removed track included the currently playing entry.
+   */
+  purgeMusicById(musicId: string, onlyListId?: string): boolean {
+    if (!musicId || this.queue.length === 0) return false
+    let removedCurrent = false
+    const next: QueueItem[] = []
+    let newCurrent = this.currentIndex
+    for (let i = 0; i < this.queue.length; i++) {
+      const item = this.queue[i]
+      const matches = item.musicInfo.id === musicId && (!onlyListId || item.listId === onlyListId)
+      if (matches) {
+        if (i === this.currentIndex) removedCurrent = true
+        if (i < this.currentIndex) newCurrent -= 1
+      } else {
+        next.push(item)
+      }
+    }
+    if (next.length === this.queue.length) return false
+    this.queue = next
+    if (next.length === 0) {
+      this.currentIndex = -1
+    } else if (removedCurrent) {
+      // Position currentIndex just before the next item so advanceNext moves to it cleanly
+      this.currentIndex = Math.min(newCurrent - 1, next.length - 1)
+    } else {
+      this.currentIndex = Math.max(-1, Math.min(newCurrent, next.length - 1))
+    }
+    this.notifyQueue()
+    return removedCurrent
   }
 
   pinItemNext(index: number) {
@@ -579,7 +615,7 @@ class PlayQueueEngine {
     const info = toPlainMusicInfo(musicItem)
     if (!info?.id) return
     const now = Date.now()
-    const resolvedListId = listId ?? 'default'
+    const resolvedListId = listId ?? LIST_IDS.DEFAULT
 
     // Avoid duplicate burst if the exact same track is logged within 3 seconds
     const latest = this.history[0]
@@ -596,7 +632,7 @@ class PlayQueueEngine {
     this.history = [entry, ...this.history].slice(0, MAX_HISTORY_ITEMS)
 
     const prevStat = this.stats[info.id]
-    this.stats = {
+    const nextStats: Record<string, PlayStatRecord> = {
       ...this.stats,
       [info.id]: {
         musicId: info.id,
@@ -606,6 +642,17 @@ class PlayQueueEngine {
         lastPlayedAt: now,
         firstPlayedAt: prevStat?.firstPlayedAt ?? now,
       },
+    }
+    const statEntries = Object.entries(nextStats)
+    if (statEntries.length > MAX_STATS_ITEMS) {
+      statEntries.sort((a, b) => b[1].lastPlayedAt - a[1].lastPlayedAt)
+      const trimmed: Record<string, PlayStatRecord> = {}
+      for (const [k, v] of statEntries.slice(0, MAX_STATS_ITEMS)) {
+        trimmed[k] = v
+      }
+      this.stats = trimmed
+    } else {
+      this.stats = nextStats
     }
     this.notifyHistory()
   }
