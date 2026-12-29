@@ -31,9 +31,10 @@ const Title = () => {
   )
 }
 
-export default memo(() => {
+export default memo(({ showQueue = false, onToggleQueue }: { showQueue?: boolean, onToggleQueue?: () => void }) => {
   const popupRef = useRef<SettingPopupType>(null)
   const statusBarHeight = useStatusbarHeight()
+  const theme = useTheme()
 
   const back = () => {
     void pop(commonState.componentIds.playDetail!)
@@ -48,6 +49,9 @@ export default memo(() => {
       <View style={styles.container}>
         <Btn icon="chevron-left" onPress={back} />
         <Title />
+        {onToggleQueue
+          ? <Btn icon="menu" color={showQueue ? theme['c-primary'] : undefined} onPress={onToggleQueue} />
+          : null}
         <TimeoutExitBtn />
         <Btn icon="slider" onPress={showSetting} />
       </View>

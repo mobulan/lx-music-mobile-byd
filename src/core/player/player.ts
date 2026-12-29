@@ -19,6 +19,7 @@ import {
   clearTempPlayeList,
   removeTempPlayList,
 } from '@/core/player/tempPlayList'
+import { playQueueEngine, type QueueItem } from '@/plugins/playQueue'
 import { getMusicUrl, getPicPath, getLyricInfo } from '@/core/music'
 import { requestMsg } from '@/utils/message'
 import { getRandom } from '@/utils/common'
@@ -259,11 +260,19 @@ const handlePlay = async() => {
   clearDelayNextTimeout()
   clearLoadTimeout()
 
-
-  if (settingState.setting['player.togglePlayMethod'] == 'random' && !playMusicInfo.isTempPlay) addPlayedList(playMusicInfo as LX.Player.PlayMusicInfo)
+  // Record actual playback into global play history & statistics
+  playQueueEngine.recordPlayed(musicInfo, playMusicInfo.listId)
 
   debouncePlay(musicInfo)
 }
+
+const playFromQueueItem = async(item: QueueItem) => {
+  setPlayListId(item.listId)
+  setPlayMusicInfo(item.listId, item.musicInfo, false)
+  await handlePlay()
+}
+
+playQueueEngine.registerPlayEntryHandler(playFromQueueItem)
 
 /**
  * 播放列表内歌曲
@@ -273,8 +282,15 @@ const handlePlay = async() => {
 export const playListById = async(listId: string, id: string) => {
   const prevListId = playerState.playInfo.playerListId
   setPlayListId(listId)
-  const musicInfo = getList(listId).find(m => m.id == id)
-  if (!musicInfo) return
+  const list = getList(listId)
+  const idx = list.findIndex(m => m.id == id)
+  if (idx < 0) return
+  const musicInfo = list[idx]
+  if (global.lx.restorePlayInfo) {
+    playQueueEngine.syncRestoredTrack(listId, list, idx)
+  } else {
+    playQueueEngine.planFromList(listId, list, idx)
+  }
   setPlayMusicInfo(listId, musicInfo)
   if (settingState.setting['player.isAutoCleanPlayedList'] || prevListId != listId) clearPlayedList()
   clearTempPlayeList()
@@ -289,7 +305,14 @@ export const playListById = async(listId: string, id: string) => {
 export const playList = async(listId: string, index: number) => {
   const prevListId = playerState.playInfo.playerListId
   setPlayListId(listId)
-  setPlayMusicInfo(listId, getList(listId)[index])
+  const list = getList(listId)
+  if (!list[index]) return
+  if (global.lx.restorePlayInfo) {
+    playQueueEngine.syncRestoredTrack(listId, list, index)
+  } else {
+    playQueueEngine.planFromList(listId, list, index)
+  }
+  setPlayMusicInfo(listId, list[index])
   if (settingState.setting['player.isAutoCleanPlayedList'] || prevListId != listId) clearPlayedList()
   clearTempPlayeList()
   await handlePlay()
@@ -315,6 +338,15 @@ export const resetRandomNextMusicInfo = () => {
 }
 
 export const getNextPlayMusicInfo = async(): Promise<LX.Player.PlayMusicInfo | null> => {
+  const plannedNext = playQueueEngine.peekNext(settingState.setting['player.togglePlayMethod'])
+  if (plannedNext) {
+    return {
+      musicInfo: plannedNext.musicInfo,
+      listId: plannedNext.listId,
+      isTempPlay: false,
+    }
+  }
+
   if (playerState.tempPlayList.length) { // 如果稍后播放列表存在歌曲则直接播放改列表的歌曲
     const playMusicInfo = playerState.tempPlayList[0]
     return playMusicInfo
@@ -409,6 +441,13 @@ const handlePlayNext = async(playMusicInfo: LX.Player.PlayMusicInfo) => {
  * @returns
  */
 export const playNext = async(isAutoToggle = false): Promise<void> => {
+  if (playQueueEngine.getSnapshot().queue.length > 0) {
+    const nextItem = playQueueEngine.advanceNext(settingState.setting['player.togglePlayMethod'], isAutoToggle)
+    if (!nextItem) return
+    await playFromQueueItem(nextItem)
+    return
+  }
+
   if (playerState.tempPlayList.length) { // 如果稍后播放列表存在歌曲则直接播放改列表的歌曲
     const playMusicInfo = playerState.tempPlayList[0]
     removeTempPlayList(0)
@@ -508,6 +547,13 @@ export const playNext = async(isAutoToggle = false): Promise<void> => {
  * 上一曲
  */
 export const playPrev = async(isAutoToggle = false): Promise<void> => {
+  if (playQueueEngine.getSnapshot().queue.length > 0) {
+    const prevItem = playQueueEngine.stepPrev(settingState.setting['player.togglePlayMethod'], isAutoToggle)
+    if (!prevItem) return
+    await playFromQueueItem(prevItem)
+    return
+  }
+
   const playMusicInfo = playerState.playMusicInfo
   if (playMusicInfo.musicInfo == null) return handleToggleStop()
   const playInfo = playerState.playInfo

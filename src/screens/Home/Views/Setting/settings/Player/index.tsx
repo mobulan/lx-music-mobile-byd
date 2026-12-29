@@ -4,6 +4,7 @@ import Section from '../../components/Section'
 import IsSavePlayTime from './IsSavePlayTime'
 import PlayHighQuality from './PlayHighQuality'
 import IsHandleAudioFocus from './IsHandleAudioFocus'
+import IsEnableAudioGuard from './IsEnableAudioGuard'
 import IsEnableAudioOffload from './IsEnableAudioOffload'
 import IsAutoCleanPlayedList from './IsAutoCleanPlayedList'
 import IsShowBluetoothLyric from './IsShowBluetoothLyric'
@@ -27,6 +28,7 @@ export default memo(() => {
       <IsSavePlayTime />
       <IsAutoCleanPlayedList />
       <IsHandleAudioFocus />
+      <IsEnableAudioGuard />
       <IsEnableAudioOffload />
       <IsFixedNotificationTitle />
       <IsShowBluetoothLyric />

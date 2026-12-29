@@ -20,7 +20,9 @@ export default memo(() => {
   const dimensionsChangedRef = useRef(true)
   const handleLayout = useCallback(({ nativeEvent: { layout } }: LayoutChangeEvent | { nativeEvent: { layout: { width: number, height: number } } }) => {
     // console.log('handleLayout')
-    if (!dimensionsChangedRef.current) return
+    const prevSize = windowSizeTools.getSize()
+    const layoutChanged = Math.abs(prevSize.width - layout.width) > 2 || Math.abs(prevSize.height - layout.height) > 2
+    if (!dimensionsChangedRef.current && !layoutChanged) return
     void getWindowSize().then(size => {
       dimensionsChangedRef.current = false
       // console.log(layout, size)

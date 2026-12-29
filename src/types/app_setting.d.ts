@@ -207,6 +207,11 @@ declare global {
       'player.isShowBluetoothFullLyric': boolean
 
       /**
+       * 是否启用车机音频焦点与通话恢复守护 (AudioGuard)
+       */
+      'player.isEnableAudioGuard': boolean
+
+      /**
        * 是否显示车机语音提示
        */
       'player.isShowVoiceTip': boolean

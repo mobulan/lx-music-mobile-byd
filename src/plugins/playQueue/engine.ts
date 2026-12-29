@@ -1,0 +1,644 @@
+import { SPLIT_CHAR } from '@/config/constant'
+import { state as dislikeState } from '@/store/dislikeList'
+import settingState from '@/store/setting/state'
+import {
+  BUILTIN_SMART_PLAYLISTS,
+  getListDisplayName,
+  toPlainMusicInfo,
+} from './smartPlaylists'
+import {
+  loadCustomSmartRules,
+  loadPlayHistory,
+  loadPlayStats,
+  loadQueueSnapshot,
+  MAX_HISTORY_ITEMS,
+  saveCustomSmartRules,
+  savePlayHistory,
+  savePlayStats,
+  saveQueueSnapshot,
+} from './storage'
+import type {
+  PlayHistoryEntry,
+  PlayQueueSnapshot,
+  PlayStatRecord,
+  QueueItem,
+  SmartPlaylistRule,
+} from './types'
+
+type Listener = () => void
+
+let uidSeq = 1
+const nextUid = () => `q_${Date.now().toString(36)}_${uidSeq++}`
+
+const isDisliked = (item: LX.Music.MusicInfo | LX.Download.ListItem): boolean => {
+  const info = toPlainMusicInfo(item)
+  if (!info) return true
+  const name = info.name?.replaceAll(SPLIT_CHAR.DISLIKE_NAME, SPLIT_CHAR.DISLIKE_NAME_ALIAS).toLocaleLowerCase().trim() ?? ''
+  const singer = info.singer?.replaceAll(SPLIT_CHAR.DISLIKE_NAME, SPLIT_CHAR.DISLIKE_NAME_ALIAS).toLocaleLowerCase().trim() ?? ''
+  const dislikeInfo = dislikeState.dislikeInfo
+  return dislikeInfo.musicNames.has(name) ||
+    dislikeInfo.singerNames.has(singer) ||
+    dislikeInfo.names.has(`${name}${SPLIT_CHAR.DISLIKE_NAME}${singer}`)
+}
+
+const fisherYatesShuffle = <T>(items: T[]): T[] => {
+  const arr = [...items]
+  for (let i = arr.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1))
+    const tmp = arr[i]
+    arr[i] = arr[j]
+    arr[j] = tmp
+  }
+  return arr
+}
+
+class PlayQueueEngine {
+  private queue: QueueItem[] = []
+  private currentIndex = -1
+  private sourceListId: string | null = null
+  private sourceLabel = ''
+  private isShuffled = false
+
+  private history: PlayHistoryEntry[] = []
+  private stats: Record<string, PlayStatRecord> = {}
+  private customSmartRules: SmartPlaylistRule[] = []
+
+  private readonly queueListeners = new Set<Listener>()
+  private readonly historyListeners = new Set<Listener>()
+  private readonly smartListeners = new Set<Listener>()
+
+  private persistQueueTimer: ReturnType<typeof setTimeout> | null = null
+  private persistHistoryTimer: ReturnType<typeof setTimeout> | null = null
+
+  private initialized = false
+  private playEntryHandler: ((item: QueueItem) => Promise<void>) | null = null
+
+  registerPlayEntryHandler(handler: (item: QueueItem) => Promise<void>) {
+    this.playEntryHandler = handler
+  }
+
+  async init() {
+    if (this.initialized) return
+    this.initialized = true
+
+    const [snapshot, history, stats, customRules] = await Promise.all([
+      loadQueueSnapshot(),
+      loadPlayHistory(),
+      loadPlayStats(),
+      loadCustomSmartRules(),
+    ])
+
+    if (snapshot && snapshot.queue.length > 0 && this.queue.length === 0) {
+      this.queue = snapshot.queue
+      this.currentIndex = Math.min(Math.max(-1, snapshot.currentIndex), snapshot.queue.length - 1)
+      this.sourceListId = snapshot.sourceListId
+      this.sourceLabel = snapshot.sourceLabel || getListDisplayName(snapshot.sourceListId)
+      this.isShuffled = Boolean(snapshot.isShuffled)
+    }
+    this.history = history
+    this.stats = stats
+    this.customSmartRules = customRules
+
+    this.notifyQueue()
+    this.notifyHistory()
+    this.notifySmart()
+  }
+
+  // --- Subscriptions ---
+  subscribeQueue(listener: Listener): () => void {
+    this.queueListeners.add(listener)
+    return () => { this.queueListeners.delete(listener) }
+  }
+
+  subscribeHistory(listener: Listener): () => void {
+    this.historyListeners.add(listener)
+    return () => { this.historyListeners.delete(listener) }
+  }
+
+  subscribeSmart(listener: Listener): () => void {
+    this.smartListeners.add(listener)
+    return () => { this.smartListeners.delete(listener) }
+  }
+
+  private notifyQueue() {
+    this.queueListeners.forEach(fn => { try { fn() } catch {} })
+    this.schedulePersistQueue()
+  }
+
+  private notifyHistory() {
+    this.historyListeners.forEach(fn => { try { fn() } catch {} })
+    this.schedulePersistHistory()
+  }
+
+  private notifySmart() {
+    this.smartListeners.forEach(fn => { try { fn() } catch {} })
+  }
+
+  private schedulePersistQueue() {
+    if (this.persistQueueTimer) clearTimeout(this.persistQueueTimer)
+    this.persistQueueTimer = setTimeout(() => {
+      this.persistQueueTimer = null
+      void saveQueueSnapshot(this.getSnapshot())
+    }, 500)
+  }
+
+  private schedulePersistHistory() {
+    if (this.persistHistoryTimer) clearTimeout(this.persistHistoryTimer)
+    this.persistHistoryTimer = setTimeout(() => {
+      this.persistHistoryTimer = null
+      void Promise.all([
+        savePlayHistory(this.history),
+        savePlayStats(this.stats),
+      ])
+    }, 600)
+  }
+
+  // --- Read state ---
+  getSnapshot(): PlayQueueSnapshot {
+    return {
+      queue: this.queue,
+      currentIndex: this.currentIndex,
+      sourceListId: this.sourceListId,
+      sourceLabel: this.sourceLabel,
+      isShuffled: this.isShuffled,
+    }
+  }
+
+  getCurrentItem(): QueueItem | null {
+    if (this.currentIndex < 0 || this.currentIndex >= this.queue.length) return null
+    return this.queue[this.currentIndex]
+  }
+
+  getHistory(): PlayHistoryEntry[] {
+    return this.history
+  }
+
+  getStats(): Record<string, PlayStatRecord> {
+    return this.stats
+  }
+
+  getAllSmartRules(): SmartPlaylistRule[] {
+    return [...BUILTIN_SMART_PLAYLISTS, ...this.customSmartRules]
+  }
+
+  // --- Core Apple Music style pre-planned queue builder ---
+  /**
+   * Plan the full queue upfront when starting playback from a list at `startIndex`.
+   * - Clicked track is placed at currentIndex = 0 (Now Playing)
+   * - No fake "played" items before currentIndex; everything played afterwards accumulates at 0..currentIndex-1
+   * - Sequential/Loop mode: remaining tracks after startIndex, followed by wrapped tracks 0..startIndex-1
+   * - Random mode: Fisher-Yates pre-shuffled sequence of all remaining tracks so users can preview & edit Up Next!
+   */
+  planFromList(
+    listId: string,
+    rawList: Array<LX.Music.MusicInfo | LX.Download.ListItem>,
+    startIndex: number,
+    options?: {
+      sourceLabel?: string
+      forceShuffle?: boolean
+      itemListIdResolver?: (item: LX.Music.MusicInfo | LX.Download.ListItem, idx: number) => string
+    },
+  ): QueueItem | null {
+    if (!rawList || rawList.length === 0) return null
+    const safeIdx = Math.max(0, Math.min(startIndex, rawList.length - 1))
+    const chosen = rawList[safeIdx]
+    if (!chosen) return null
+
+    const playMode = settingState.setting['player.togglePlayMethod']
+    const shuffle = options?.forceShuffle ?? (playMode === 'random')
+    const label = options?.sourceLabel ?? getListDisplayName(listId)
+
+    const resolveListId = (item: LX.Music.MusicInfo | LX.Download.ListItem, i: number) =>
+      options?.itemListIdResolver ? options.itemListIdResolver(item, i) : listId
+
+    const currentItem: QueueItem = {
+      uid: nextUid(),
+      listId: resolveListId(chosen, safeIdx),
+      musicInfo: chosen,
+      isUpNext: false,
+      originOrder: safeIdx,
+      sourceLabel: label,
+    }
+
+    const tail: QueueItem[] = []
+    const headWrap: QueueItem[] = []
+
+    for (let i = 0; i < rawList.length; i++) {
+      if (i === safeIdx) continue
+      const m = rawList[i]
+      if (!m || isDisliked(m)) continue
+      const entry: QueueItem = {
+        uid: nextUid(),
+        listId: resolveListId(m, i),
+        musicInfo: m,
+        isUpNext: false,
+        originOrder: i,
+        sourceLabel: label,
+      }
+      if (i > safeIdx) tail.push(entry)
+      else headWrap.push(entry)
+    }
+
+    let upcoming: QueueItem[]
+    if (shuffle) {
+      upcoming = fisherYatesShuffle([...tail, ...headWrap])
+    } else if (playMode === 'list') {
+      // Strictly sequential from startIndex to end of list
+      upcoming = tail
+    } else {
+      // listLoop / singleLoop / none: plan full cycle so entire playlist is visible & reorderable
+      upcoming = [...tail, ...headWrap]
+    }
+
+    this.queue = [currentItem, ...upcoming]
+    this.currentIndex = 0
+    this.sourceListId = listId
+    this.sourceLabel = label
+    this.isShuffled = shuffle
+    this.notifyQueue()
+    return currentItem
+  }
+
+  /**
+   * Ensure the queue mirrors restored playback on startup without wiping a persisted pre-planned queue
+   * if the restored song already matches the persisted current track.
+   */
+  syncRestoredTrack(
+    listId: string,
+    rawList: Array<LX.Music.MusicInfo | LX.Download.ListItem>,
+    index: number,
+  ) {
+    const target = rawList[index]
+    if (!target) return
+    const cur = this.getCurrentItem()
+    if (cur && cur.musicInfo.id === target.id && this.queue.length > 0) {
+      return
+    }
+    this.planFromList(listId, rawList, index)
+  }
+
+  /**
+   * Re-plan upcoming non-UpNext items when user switches play mode (e.g. Sequential <-> Shuffle).
+   * Preserves already-played items (0..currentIndex) and manually queued Up Next items!
+   */
+  onPlayModeChanged(newMode: LX.AppSetting['player.togglePlayMethod']) {
+    if (this.queue.length <= 1 || this.currentIndex < 0) return
+
+    const playedAndCurrent = this.queue.slice(0, this.currentIndex + 1)
+    const remaining = this.queue.slice(this.currentIndex + 1)
+    const upNextItems = remaining.filter(i => i.isUpNext)
+    let regularItems = remaining.filter(i => !i.isUpNext)
+
+    if (newMode === 'random') {
+      regularItems = fisherYatesShuffle(regularItems)
+      this.isShuffled = true
+    } else {
+      const curOrigin = this.queue[this.currentIndex]?.originOrder ?? -1
+      regularItems.sort((a, b) => {
+        const aAfter = a.originOrder > curOrigin ? 0 : 1
+        const bAfter = b.originOrder > curOrigin ? 0 : 1
+        if (aAfter !== bAfter) return aAfter - bAfter
+        return a.originOrder - b.originOrder
+      })
+      this.isShuffled = false
+    }
+
+    this.queue = [...playedAndCurrent, ...upNextItems, ...regularItems]
+    this.notifyQueue()
+  }
+
+  /**
+   * Shuffle only the upcoming regular tracks (leaving played history & Up Next untouched).
+   */
+  reshuffleUpcoming() {
+    if (this.queue.length <= 1 || this.currentIndex < 0) return
+    const playedAndCurrent = this.queue.slice(0, this.currentIndex + 1)
+    const remaining = this.queue.slice(this.currentIndex + 1)
+    const upNextItems = remaining.filter(i => i.isUpNext)
+    const regularItems = fisherYatesShuffle(remaining.filter(i => !i.isUpNext))
+    this.queue = [...playedAndCurrent, ...upNextItems, ...regularItems]
+    this.isShuffled = true
+    this.notifyQueue()
+  }
+
+  /**
+   * Insert tracks into the "Up Next" priority segment right after currentIndex.
+   * position = 'next' -> plays immediately next
+   * position = 'afterUpNext' -> appends to the end of the Up Next segment (before regular playlist)
+   */
+  enqueueUpNext(
+    items: Array<{ listId: string, musicInfo: LX.Music.MusicInfo | LX.Download.ListItem }>,
+    position: 'next' | 'afterUpNext' = 'afterUpNext',
+  ) {
+    if (!items.length) return
+    const newEntries: QueueItem[] = items.map((item, idx) => ({
+      uid: nextUid(),
+      listId: item.listId,
+      musicInfo: item.musicInfo,
+      isUpNext: true,
+      originOrder: 100000 + idx,
+      sourceLabel: getListDisplayName(item.listId),
+    }))
+
+    if (this.queue.length === 0 || this.currentIndex < 0) {
+      this.queue = newEntries
+      this.currentIndex = -1
+      this.notifyQueue()
+      return
+    }
+
+    let insertAt = this.currentIndex + 1
+    if (position === 'afterUpNext') {
+      while (insertAt < this.queue.length && this.queue[insertAt].isUpNext) {
+        insertAt++
+      }
+    }
+
+    // Deduplicate only within the upcoming Up Next section
+    const newIds = new Set(newEntries.map(e => e.musicInfo.id))
+    const before = this.queue.slice(0, this.currentIndex + 1)
+    const after = this.queue.slice(this.currentIndex + 1).filter(
+      item => !(item.isUpNext && newIds.has(item.musicInfo.id)),
+    )
+
+    let relInsert = 0
+    if (position === 'afterUpNext') {
+      while (relInsert < after.length && after[relInsert].isUpNext) {
+        relInsert++
+      }
+    }
+
+    after.splice(relInsert, 0, ...newEntries)
+    this.queue = [...before, ...after]
+    this.notifyQueue()
+  }
+
+  /**
+   * Peek the next track without mutating currentIndex (for preloading URL).
+   */
+  peekNext(togglePlayMethod: LX.AppSetting['player.togglePlayMethod']): QueueItem | null {
+    if (this.queue.length === 0) return null
+    if (this.currentIndex < 0) return this.queue[0]
+    if (togglePlayMethod === 'singleLoop') return this.queue[this.currentIndex]
+    if (this.currentIndex + 1 < this.queue.length) {
+      return this.queue[this.currentIndex + 1]
+    }
+    if (togglePlayMethod === 'listLoop' || togglePlayMethod === 'random') {
+      return this.queue[0]
+    }
+    return null
+  }
+
+  /**
+   * Advance to the next track in the pre-planned queue.
+   */
+  advanceNext(togglePlayMethod: LX.AppSetting['player.togglePlayMethod'], isAutoToggle: boolean): QueueItem | null {
+    if (this.queue.length === 0) return null
+
+    if (this.currentIndex < 0) {
+      this.currentIndex = 0
+      this.notifyQueue()
+      return this.queue[0]
+    }
+
+    if (isAutoToggle && togglePlayMethod === 'singleLoop') {
+      return this.queue[this.currentIndex]
+    }
+
+    if (isAutoToggle && togglePlayMethod === 'none') {
+      return null
+    }
+
+    if (this.currentIndex + 1 < this.queue.length) {
+      this.currentIndex += 1
+      // Mark consumed Up Next item as played (no longer pending up-next)
+      if (this.queue[this.currentIndex].isUpNext) {
+        this.queue[this.currentIndex] = { ...this.queue[this.currentIndex], isUpNext: false }
+      }
+      this.notifyQueue()
+      return this.queue[this.currentIndex]
+    }
+
+    // Reached end of planned queue
+    if (isAutoToggle && togglePlayMethod === 'list') {
+      return null
+    }
+
+    // Cycle around: re-plan a fresh shuffled round in random mode, or wrap to index 0
+    if (togglePlayMethod === 'random' && this.queue.length > 1) {
+      const lastId = this.queue[this.currentIndex]?.musicInfo.id
+      let fresh = fisherYatesShuffle(this.queue.map(i => ({ ...i, uid: nextUid(), isUpNext: false })))
+      if (fresh.length > 1 && fresh[0].musicInfo.id === lastId) {
+        const swap = fresh[1]
+        fresh[1] = fresh[0]
+        fresh[0] = swap
+      }
+      this.queue = fresh
+      this.currentIndex = 0
+      this.isShuffled = true
+      this.notifyQueue()
+      return this.queue[0]
+    }
+
+    this.currentIndex = 0
+    this.notifyQueue()
+    return this.queue[0]
+  }
+
+  /**
+   * Go back to the previous track in played history inside the current queue.
+   */
+  stepPrev(togglePlayMethod: LX.AppSetting['player.togglePlayMethod'], isAutoToggle: boolean): QueueItem | null {
+    if (this.queue.length === 0) return null
+    if (this.currentIndex > 0) {
+      this.currentIndex -= 1
+      this.notifyQueue()
+      return this.queue[this.currentIndex]
+    }
+    if (isAutoToggle && (togglePlayMethod === 'list' || togglePlayMethod === 'none')) {
+      return null
+    }
+    this.currentIndex = this.queue.length - 1
+    this.notifyQueue()
+    return this.queue[this.currentIndex]
+  }
+
+  /**
+   * Jump directly to any index in the queue (either replay from Played or skip ahead in Up Next).
+   */
+  async jumpToIndex(index: number) {
+    if (index < 0 || index >= this.queue.length) return
+    this.currentIndex = index
+    if (this.queue[index].isUpNext) {
+      this.queue[index] = { ...this.queue[index], isUpNext: false }
+    }
+    this.notifyQueue()
+    if (this.playEntryHandler) {
+      await this.playEntryHandler(this.queue[index])
+    }
+  }
+
+  /**
+   * Play a custom collection (e.g. Global History, All Songs, Smart Playlist).
+   */
+  async playCustomTracks(
+    tracks: Array<{ listId: string, musicInfo: LX.Music.MusicInfo }>,
+    startIndex: number,
+    options: { sourceLabel: string, shuffle?: boolean },
+  ) {
+    if (!tracks.length) return
+    const safeStart = options.shuffle
+      ? (startIndex >= 0 && startIndex < tracks.length ? startIndex : Math.floor(Math.random() * tracks.length))
+      : Math.max(0, Math.min(startIndex, tracks.length - 1))
+
+    const first = this.planFromList(
+      tracks[safeStart].listId,
+      tracks.map(t => t.musicInfo),
+      safeStart,
+      {
+        sourceLabel: options.sourceLabel,
+        forceShuffle: options.shuffle,
+        itemListIdResolver: (_, i) => tracks[i].listId,
+      },
+    )
+    if (first && this.playEntryHandler) {
+      await this.playEntryHandler(first)
+    }
+  }
+
+  // --- Queue Editing ---
+  moveItem(fromIndex: number, toIndex: number) {
+    if (
+      fromIndex < 0 || fromIndex >= this.queue.length ||
+      toIndex < 0 || toIndex >= this.queue.length ||
+      fromIndex === toIndex ||
+      fromIndex === this.currentIndex
+    ) return
+
+    const next = [...this.queue]
+    const [moved] = next.splice(fromIndex, 1)
+    next.splice(toIndex, 0, moved)
+
+    // Keep currentIndex tracking the exact same playing track
+    if (fromIndex < this.currentIndex && toIndex >= this.currentIndex) {
+      this.currentIndex -= 1
+    } else if (fromIndex > this.currentIndex && toIndex <= this.currentIndex) {
+      this.currentIndex += 1
+    }
+    this.queue = next
+    this.notifyQueue()
+  }
+
+  pinItemNext(index: number) {
+    if (index <= this.currentIndex + 1 || index >= this.queue.length) return
+    const next = [...this.queue]
+    const [item] = next.splice(index, 1)
+    next.splice(this.currentIndex + 1, 0, { ...item, isUpNext: true })
+    this.queue = next
+    this.notifyQueue()
+  }
+
+  removeItem(index: number) {
+    if (index < 0 || index >= this.queue.length) return
+    if (index === this.currentIndex) return // keep currently playing track safe
+    const next = [...this.queue]
+    next.splice(index, 1)
+    if (index < this.currentIndex) {
+      this.currentIndex -= 1
+    }
+    this.queue = next
+    this.notifyQueue()
+  }
+
+  clearUpNextOnly() {
+    if (this.currentIndex < 0) return
+    const before = this.queue.slice(0, this.currentIndex + 1)
+    const after = this.queue.slice(this.currentIndex + 1).filter(i => !i.isUpNext)
+    this.queue = [...before, ...after]
+    this.notifyQueue()
+  }
+
+  clearUpcomingAll() {
+    if (this.currentIndex < 0) {
+      this.queue = []
+    } else {
+      this.queue = this.queue.slice(0, this.currentIndex + 1)
+    }
+    this.notifyQueue()
+  }
+
+  clearPlayedInQueue() {
+    if (this.currentIndex <= 0) return
+    this.queue = this.queue.slice(this.currentIndex)
+    this.currentIndex = 0
+    this.notifyQueue()
+  }
+
+  // --- Global Play History & Play Stats ---
+  recordPlayed(musicItem: LX.Music.MusicInfo | LX.Download.ListItem, listId: string | null) {
+    const info = toPlainMusicInfo(musicItem)
+    if (!info?.id) return
+    const now = Date.now()
+    const resolvedListId = listId ?? 'default'
+
+    // Avoid duplicate burst if the exact same track is logged within 3 seconds
+    const latest = this.history[0]
+    if (latest && latest.musicInfo.id === info.id && now - latest.playedAt < 3000) {
+      return
+    }
+
+    const entry: PlayHistoryEntry = {
+      id: `h_${now.toString(36)}_${uidSeq++}`,
+      musicInfo: info,
+      listId: resolvedListId,
+      playedAt: now,
+    }
+    this.history = [entry, ...this.history].slice(0, MAX_HISTORY_ITEMS)
+
+    const prevStat = this.stats[info.id]
+    this.stats = {
+      ...this.stats,
+      [info.id]: {
+        musicId: info.id,
+        musicInfo: info,
+        listId: resolvedListId,
+        playCount: (prevStat?.playCount ?? 0) + 1,
+        lastPlayedAt: now,
+        firstPlayedAt: prevStat?.firstPlayedAt ?? now,
+      },
+    }
+    this.notifyHistory()
+  }
+
+  removeHistoryEntry(entryId: string) {
+    this.history = this.history.filter(h => h.id !== entryId)
+    this.notifyHistory()
+  }
+
+  clearHistory() {
+    this.history = []
+    this.notifyHistory()
+  }
+
+  // --- Custom Smart Playlists CRUD ---
+  addCustomSmartRule(input: Omit<SmartPlaylistRule, 'id' | 'createdAt' | 'builtin'>): SmartPlaylistRule {
+    const rule: SmartPlaylistRule = {
+      ...input,
+      id: `smart_custom_${Date.now().toString(36)}_${uidSeq++}`,
+      builtin: false,
+      createdAt: Date.now(),
+    }
+    this.customSmartRules = [...this.customSmartRules, rule]
+    void saveCustomSmartRules(this.customSmartRules)
+    this.notifySmart()
+    return rule
+  }
+
+  deleteCustomSmartRule(ruleId: string) {
+    this.customSmartRules = this.customSmartRules.filter(r => r.id !== ruleId)
+    void saveCustomSmartRules(this.customSmartRules)
+    this.notifySmart()
+  }
+}
+
+export const playQueueEngine = new PlayQueueEngine()

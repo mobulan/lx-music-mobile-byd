@@ -1,4 +1,4 @@
-import { memo, useEffect } from 'react'
+import { memo, useCallback, useEffect, useState } from 'react'
 import { View, AppState } from 'react-native'
 import { screenkeepAwake, screenUnkeepAwake } from '@/utils/nativeModules/utils'
 import StatusBar from '@/components/common/StatusBar'
@@ -9,6 +9,7 @@ import { setComponentId } from '@/core/common'
 import { COMPONENT_IDS } from '@/config/constant'
 import PageContent from '@/components/PageContent'
 import commonState, { type InitState as CommonState } from '@/store/common/state'
+import { QueuePanel } from '@/plugins/playQueue'
 
 import Pic from './Pic'
 // import ControlBtn from './ControlBtn'
@@ -21,6 +22,10 @@ import { useStatusbarHeight } from '@/store/common/hook'
 
 export default memo(({ componentId }: { componentId: string }) => {
   const statusBarHeight = useStatusbarHeight()
+  const [showQueue, setShowQueue] = useState(false)
+  const toggleQueue = useCallback(() => {
+    setShowQueue(v => !v)
+  }, [])
 
   useEffect(() => {
     setComponentId(COMPONENT_IDS.playDetail, componentId)
@@ -56,7 +61,7 @@ export default memo(({ componentId }: { componentId: string }) => {
       <StatusBar />
       <View style={{ ...styles.container, paddingTop: statusBarHeight }}>
         <View style={styles.left}>
-          <Header />
+          <Header showQueue={showQueue} onToggleQueue={toggleQueue} />
           <View style={styles.leftContent}>
             <MoreBtn />
             <Pic componentId={componentId} />
@@ -68,7 +73,9 @@ export default memo(({ componentId }: { componentId: string }) => {
           </View> */}
         </View>
         <View style={styles.right}>
-          <Lyric />
+          {showQueue
+            ? <QueuePanel initialTab="queue" onClose={() => { setShowQueue(false) }} />
+            : <Lyric />}
         </View>
       </View>
     </PageContent>

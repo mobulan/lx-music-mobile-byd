@@ -1,4 +1,4 @@
-import { memo, useState, useRef, useMemo, useEffect } from 'react'
+import { memo, useState, useRef, useMemo, useEffect, useCallback } from 'react'
 import { View, AppState } from 'react-native'
 
 import Header from './components/Header'
@@ -8,6 +8,7 @@ import Player from './Player'
 import PagerView, { type PagerViewOnPageSelectedEvent } from 'react-native-pager-view'
 import Pic from './Pic'
 import Lyric from './Lyric'
+import { QueuePanel } from '@/plugins/playQueue'
 import { screenkeepAwake, screenUnkeepAwake } from '@/utils/nativeModules/utils'
 import commonState, { type InitState as CommonState } from '@/store/common/state'
 import { createStyle } from '@/utils/tools'
@@ -27,11 +28,27 @@ const LyricPage = ({ activeIndex }: { activeIndex: number }) => {
   // return activeIndex == 0 || activeIndex == 1 ? setting : null
 }
 
+const QueuePage = ({ activeIndex }: { activeIndex: number }) => {
+  const initedRef = useRef(false)
+  const panel = useMemo(() => <QueuePanel initialTab="queue" compact />, [])
+  if (activeIndex === 2) {
+    if (!initedRef.current) initedRef.current = true
+    return panel
+  }
+  return initedRef.current ? panel : null
+}
+
 // global.iskeep = false
 export default memo(({ componentId }: { componentId: string }) => {
   // const theme = useTheme()
   const [pageIndex, setPageIndex] = useState(0)
   const showLyricRef = useRef(false)
+  const pagerRef = useRef<PagerView>(null)
+
+  const handleToggleQueue = useCallback(() => {
+    const target = pageIndex === 2 ? 0 : 2
+    pagerRef.current?.setPage(target)
+  }, [pageIndex])
 
   const onPageSelected = ({ nativeEvent }: PagerViewOnPageSelectedEvent) => {
     setPageIndex(nativeEvent.position)
@@ -72,9 +89,10 @@ export default memo(({ componentId }: { componentId: string }) => {
 
   return (
     <>
-      <Header />
+      <Header showQueue={pageIndex === 2} onToggleQueue={handleToggleQueue} />
       <View style={styles.container}>
         <PagerView
+          ref={pagerRef}
           onPageSelected={onPageSelected}
           // onPageScrollStateChanged={onPageScrollStateChanged}
           style={styles.pagerView}
@@ -84,6 +102,9 @@ export default memo(({ componentId }: { componentId: string }) => {
           </View>
           <View collapsable={false}>
             <LyricPage activeIndex={pageIndex} />
+          </View>
+          <View collapsable={false}>
+            <QueuePage activeIndex={pageIndex} />
           </View>
         </PagerView>
         {/* <View style={styles.pageIndicator} nativeID={NAV_SHEAR_NATIVE_IDS.playDetail_pageIndicator}>

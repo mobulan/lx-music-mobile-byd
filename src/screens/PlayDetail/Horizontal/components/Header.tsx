@@ -30,8 +30,9 @@ const Title = () => {
   )
 }
 
-export default memo(() => {
+export default memo(({ showQueue = false, onToggleQueue }: { showQueue?: boolean, onToggleQueue?: () => void }) => {
   const popupRef = useRef<SettingPopupType>(null)
+  const theme = useTheme()
 
   const back = () => {
     void pop(commonState.componentIds.playDetail!)
@@ -47,6 +48,9 @@ export default memo(() => {
           <Icon name="chevron-left" size={18} />
         </TouchableOpacity>
         <Title />
+        {onToggleQueue
+          ? <Btn icon="menu" color={showQueue ? theme['c-primary'] : undefined} onPress={onToggleQueue} />
+          : null}
         <DesktopLyricBtn />
         <CommentBtn />
         <Btn icon="slider" onPress={showSetting} />

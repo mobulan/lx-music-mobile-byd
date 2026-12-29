@@ -30,16 +30,17 @@
         android:value="true" />
       <meta-data
         android:name="BYD_SUPPORT_SPLIT_ACTIVITY"
-        android:value="@integer/byd_support_split_activity" />
+        android:value="1" />
       <activity
         android:name=".MainActivity"
-        android:configChanges="keyboard|keyboardHidden|orientation|screenLayout|screenSize|smallestScreenSize|uiMode"
+        android:configChanges="mcc|mnc|locale|touchscreen|keyboard|keyboardHidden|navigation|screenLayout|fontScale|uiMode|orientation|density|screenSize|smallestScreenSize|layoutDirection"
         android:launchMode="singleTask"
+        android:screenOrientation="unspecified"
         android:resizeableActivity="true"
         android:windowSoftInputMode="adjustResize"
         android:exported="true">
         <layout
-          android:minWidth="320dp"
+          android:minWidth="240dp"
           android:minHeight="240dp" />
         <intent-filter>
             <action android:name="android.intent.action.MAIN" />
@@ -128,6 +129,16 @@
           <action android:name="cn.kuwo.kwmusicauto.action.RANDOM_PLAY_MUSIC" />
           <action android:name="cn.kuwo.kwmusicauto.action.PAGE_OPERATION" />
           <action android:name="cn.kuwo.music.car.actions" />
+          <action android:name="com.byd.action.AUTOVOICE_SEARCH" />
+          <action android:name="com.byd.action.AUTOVOICE_SEARCH_PLUS" />
+          <action android:name="com.byd.action.AUTOVOICE_PLAY_RANDOM" />
+          <action android:name="com.byd.action.AUTOVOICE_PLAY_FAVORITE" />
+          <action android:name="com.byd.action.AUTOVOICE_PLAY_LATELY" />
+          <action android:name="com.byd.action.AUTOVOICE_PLAY_DOWNLOAD" />
+          <action android:name="com.byd.action.AUTOVOICE_RECOMMEND" />
+          <action android:name="com.byd.action.AUTOVOICE_JUMP_TO" />
+          <action android:name="com.byd.action.AUTOVOICE_COMMON_OPERATION" />
+          <action android:name="com.byd.action.AUTOVOICE_COMMON_CONTROL" />
           <category android:name="android.intent.category.DEFAULT" />
         </intent-filter>
       </activity>
@@ -158,6 +169,15 @@
           <action android:name="com.byd.action.AUTOVOICE_PLAY_DOWNLOAD" />
           <action android:name="com.byd.action.AUTOVOICE_RECOMMEND" />
           <action android:name="com.byd.action.AUTOVOICE_JUMP_TO" />
+          <action android:name="com.byd.action.AUTOVOICE_COMMON_OPERATION" />
+          <action android:name="com.byd.action.AUTOVOICE_COMMON_CONTROL" />
+          <action android:name="com.byd.action.AUTOVOICE_SKIP_TITLE" />
+          <action android:name="com.byd.action.AUTOVOICE_SKIP_END" />
+          <action android:name="com.byd.action.AUTOVOICE_FORWARD" />
+          <action android:name="com.byd.action.AUTOVOICE_REVERSE" />
+          <action android:name="com.byd.action.AUTOVOICE_PLAY_MODE" />
+          <action android:name="com.byd.action.AUTOVOICE_MEDIA_REGISTER" />
+          <action android:name="com.byd.action.AUTO_VOICE_CONTROLLER_REG" />
         </intent-filter>
       </receiver>
 

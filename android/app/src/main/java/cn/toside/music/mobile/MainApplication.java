@@ -19,6 +19,7 @@ import cn.toside.music.mobile.eq.EqPackage;
 import cn.toside.music.mobile.lanImport.LanImportPackage;
 import cn.toside.music.mobile.lyric.LyricPackage;
 import cn.toside.music.mobile.userApi.UserApiPackage;
+import cn.toside.music.mobile.utils.AudioGuardPackage;
 import cn.toside.music.mobile.utils.UtilsPackage;
 import cn.toside.music.mobile.voice.VoicePackage;
 import cn.toside.music.mobile.voice.VoiceRegistrar;
@@ -42,6 +43,7 @@ public class MainApplication extends NavigationApplication {
           packages.add(new CachePackage());
           packages.add(new LyricPackage());
           packages.add(new UtilsPackage());
+          packages.add(new AudioGuardPackage());
           packages.add(new CryptoPackage());
           packages.add(new UserApiPackage());
           packages.add(new LanImportPackage());

@@ -3,6 +3,7 @@ import { Icon } from '@/components/common/Icon'
 import { useIsPlay } from '@/store/player/hook'
 import { useTheme } from '@/store/theme/hook'
 import { playNext, playPrev, togglePlay } from '@/core/player/player'
+import { openPlayQueueModal } from '@/plugins/playQueue'
 import { createStyle } from '@/utils/tools'
 import { useHorizontalMode } from '@/utils/hooks'
 
@@ -12,6 +13,9 @@ const handlePlayPrev = () => {
 }
 const handlePlayNext = () => {
   void playNext()
+}
+const handleOpenQueue = () => {
+  openPlayQueueModal('queue')
 }
 
 const PlayPrevBtn = () => {
@@ -45,6 +49,16 @@ const TogglePlayBtn = () => {
   )
 }
 
+const QueueBtn = () => {
+  const theme = useTheme()
+
+  return (
+    <TouchableOpacity style={styles.cotrolBtn} activeOpacity={0.5} onPress={handleOpenQueue}>
+      <Icon name='menu' color={theme['c-button-font']} size={21} />
+    </TouchableOpacity>
+  )
+}
+
 export default () => {
   const isHorizontalMode = useHorizontalMode()
   return (
@@ -59,6 +73,7 @@ export default () => {
       { isHorizontalMode ? <PlayPrevBtn /> : null }
       <TogglePlayBtn />
       <PlayNextBtn />
+      <QueueBtn />
     </>
   )
 }

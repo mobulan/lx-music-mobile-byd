@@ -1,9 +1,10 @@
-import { addPlayedList, clearPlayedList } from '@/core/player/playedList'
+import { clearPlayedList } from '@/core/player/playedList'
 import { pause, playNext } from '@/core/player/player'
 import { setStatusText, setIsPlay } from '@/core/player/playStatus'
 // import { resetPlayerMusicInfo } from '@/core/player/playInfo'
 import { setStop } from '@/plugins/player'
 import { delayUpdateMusicInfo } from '@/plugins/player/playList'
+import { playQueueEngine } from '@/plugins/playQueue'
 import playerState from '@/store/player/state'
 import settingState from '@/store/setting/state'
 
@@ -48,8 +49,7 @@ export default async(setting: LX.AppSetting) => {
     if (keys.includes('player.togglePlayMethod')) {
       const newValue = settings['player.togglePlayMethod']
       if (playerState.playedList.length) clearPlayedList()
-      const playMusicInfo = playerState.playMusicInfo
-      if (newValue == 'random' && playMusicInfo.musicInfo && !playMusicInfo.isTempPlay) addPlayedList({ ...(playMusicInfo as LX.Player.PlayMusicInfo) })
+      if (newValue) playQueueEngine.onPlayModeChanged(newValue)
     }
   }
 

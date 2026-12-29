@@ -522,6 +522,8 @@
   "setting_play_fixed_notification_title": "状态栏/车机小窗固定显示歌名与歌手",
   "setting_play_fixed_notification_title_tip": "开启后，状态栏及比亚迪三七分屏小窗始终显示歌名与歌手，不会被歌词（如“纯音乐，请欣赏”）替换；App 内正常拉取并显示歌词",
   "setting_player_show_voice_tip": "语音提示",
+  "setting_player_audio_guard": "车机音频焦点守护 (AudioGuard)",
+  "setting_player_audio_guard_tip": "开启后，在导航播报时自动压低音量、蓝牙通话或小迪语音打断后自动恢复播放，减少比亚迪车机抢占音源导致的静默暂停",
   "user_api_btn_import_lan": "手机局域网扫码导入",
   "user_api_import_lan_tip": "确保手机与车机连接同一网络（同一 WiFi 或车机热点），用手机相机扫描下方二维码，在打开的网页中选择 .js 自定义源文件上传",
   "user_api_import_lan_url_tip": "也可在手机浏览器打开：",

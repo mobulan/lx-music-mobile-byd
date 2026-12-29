@@ -1,7 +1,9 @@
 import { AppState, DeviceEventEmitter, ToastAndroid } from 'react-native'
 import TrackPlayer from 'react-native-track-player'
 import settingState from '@/store/setting/state'
-import { initial } from '@/plugins/player'
+import playerState from '@/store/player/state'
+import { updateSetting } from '@/core/common'
+import { initial, setCurrentTime } from '@/plugins/player'
 import { LIST_IDS } from '@/config/constant'
 import { getListMusics } from '@/utils/listManage'
 import { playList } from '@/core/player/player'
@@ -26,6 +28,15 @@ const PLAYER_ACTION_MAP: Record<string, PlayerAction> = {
   MEDIA_PLAY: 'play',
   MEDIA_PAUSE: 'pause',
   MEDIA_PLAY_PAUSE: 'togglePlay',
+  MEDIA_COLLECT: 'collect',
+  MEDIA_UNCOLLECT: 'uncollect',
+}
+
+const MODE_ACTION_MAP: Record<string, LX.AppSetting['player.togglePlayMethod']> = {
+  MODE_LOOP: 'listLoop',
+  MODE_RANDOM: 'random',
+  MODE_SINGLE: 'singleLoop',
+  MODE_ORDER: 'list',
 }
 
 const recoverPlayer = async() => {
@@ -51,7 +62,7 @@ const recoverPlayer = async() => {
 }
 
 const handleVoiceCommand = async(cmd: VoiceCommand, isRetry = false): Promise<void> => {
-  if (!cmd || !cmd.type) return
+  if (!cmd?.type) return
 
   if (!isRetry && cmd.type === 'searchPlay') {
     const keyWord = (cmd.keyword ?? '').trim() || (cmd.artist ?? '').trim()
@@ -88,7 +99,20 @@ const handleVoiceCommand = async(cmd: VoiceCommand, isRetry = false): Promise<vo
         break
       }
       case 'player': {
-        const mapped = cmd.playerAction ? PLAYER_ACTION_MAP[cmd.playerAction] : undefined
+        const actionName = cmd.playerAction ?? ''
+        if (actionName === 'MEDIA_FORWARD' || actionName === 'MEDIA_REWIND') {
+          const delta = actionName === 'MEDIA_FORWARD' ? 15 : -15
+          const maxTime = playerState.progress.maxPlayTime || 0
+          const target = Math.max(0, Math.min(maxTime > 0 ? maxTime - 1 : Number.MAX_SAFE_INTEGER, (playerState.progress.nowPlayTime || 0) + delta))
+          await setCurrentTime(target)
+          break
+        }
+        const modeTarget = MODE_ACTION_MAP[actionName]
+        if (modeTarget) {
+          updateSetting({ 'player.togglePlayMethod': modeTarget })
+          break
+        }
+        const mapped = PLAYER_ACTION_MAP[actionName]
         if (mapped) {
           await handlePlayerAction(mapped)
         }
