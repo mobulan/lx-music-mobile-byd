@@ -1,3 +1,4 @@
+import { AppState } from 'react-native'
 import BackgroundTimer from 'react-native-background-timer'
 import { LIST_IDS, SPLIT_CHAR } from '@/config/constant'
 import { state as dislikeState } from '@/store/dislikeList'
@@ -73,6 +74,7 @@ class PlayQueueEngine {
   private persistHistoryTimer: number | null = null
 
   private initialized = false
+  private appStateBound = false
   private playEntryHandler: ((item: QueueItem) => Promise<void>) | null = null
 
   registerPlayEntryHandler(handler: (item: QueueItem) => Promise<void>) {
@@ -82,6 +84,15 @@ class PlayQueueEngine {
   async init() {
     if (this.initialized) return
     this.initialized = true
+
+    if (!this.appStateBound) {
+      this.appStateBound = true
+      AppState.addEventListener('change', (nextState) => {
+        if (nextState !== 'active') {
+          this.flushPendingPersist()
+        }
+      })
+    }
 
     const [snapshot, history, stats, customRules] = await Promise.all([
       loadQueueSnapshot(),
@@ -101,9 +112,31 @@ class PlayQueueEngine {
     this.stats = stats
     this.customSmartRules = customRules
 
-    this.notifyQueue()
-    this.notifyHistory()
+    this.notifyQueue(false)
+    this.notifyHistory(false)
     this.notifySmart()
+  }
+
+  flushPendingPersist() {
+    void this.flushPendingPersistAsync()
+  }
+
+  async flushPendingPersistAsync(): Promise<void> {
+    const tasks: Array<Promise<void>> = []
+    if (this.persistQueueTimer != null) {
+      BackgroundTimer.clearTimeout(this.persistQueueTimer)
+      this.persistQueueTimer = null
+      tasks.push(saveQueueSnapshot(this.getSnapshot()))
+    }
+    if (this.persistHistoryTimer != null) {
+      BackgroundTimer.clearTimeout(this.persistHistoryTimer)
+      this.persistHistoryTimer = null
+      tasks.push(savePlayHistory([...this.history]))
+      tasks.push(savePlayStats({ ...this.stats }))
+    }
+    if (tasks.length) {
+      await Promise.all(tasks)
+    }
   }
 
   // --- Subscriptions ---
@@ -122,14 +155,22 @@ class PlayQueueEngine {
     return () => { this.smartListeners.delete(listener) }
   }
 
-  private notifyQueue() {
+  private notifyQueue(persist: boolean | 'immediate' = true) {
     this.queueListeners.forEach(fn => { try { fn() } catch {} })
-    this.schedulePersistQueue()
+    if (persist === 'immediate') {
+      if (this.persistQueueTimer != null) {
+        BackgroundTimer.clearTimeout(this.persistQueueTimer)
+        this.persistQueueTimer = null
+      }
+      void saveQueueSnapshot(this.getSnapshot())
+    } else if (persist) {
+      this.schedulePersistQueue()
+    }
   }
 
-  private notifyHistory() {
+  private notifyHistory(persist = true) {
     this.historyListeners.forEach(fn => { try { fn() } catch {} })
-    this.schedulePersistHistory()
+    if (persist) this.schedulePersistHistory()
   }
 
   private notifySmart() {
@@ -149,16 +190,16 @@ class PlayQueueEngine {
     this.persistHistoryTimer = BackgroundTimer.setTimeout(() => {
       this.persistHistoryTimer = null
       void Promise.all([
-        savePlayHistory(this.history),
-        savePlayStats(this.stats),
+        savePlayHistory([...this.history]),
+        savePlayStats({ ...this.stats }),
       ])
-    }, 600)
+    }, 2500)
   }
 
   // --- Read state ---
   getSnapshot(): PlayQueueSnapshot {
     return {
-      queue: this.queue,
+      queue: [...this.queue],
       currentIndex: this.currentIndex,
       sourceListId: this.sourceListId,
       sourceLabel: this.sourceLabel,
@@ -250,13 +291,13 @@ class PlayQueueEngine {
     this.sourceListId = listId
     this.sourceLabel = label
     this.isShuffled = shuffle
-    this.notifyQueue()
+    this.notifyQueue('immediate')
     return currentItem
   }
 
   /**
    * Ensure the queue mirrors restored playback on startup without wiping a persisted pre-planned queue
-   * if the restored song already matches the persisted current track.
+   * if the restored song already matches or exists in the persisted queue.
    */
   syncRestoredTrack(
     listId: string,
@@ -268,6 +309,15 @@ class PlayQueueEngine {
     const cur = this.getCurrentItem()
     if (cur && cur.musicInfo.id === target.id && this.queue.length > 0) {
       return
+    }
+    if (this.queue.length > 0) {
+      const exactIdx = this.queue.findIndex(item => item.musicInfo.id === target.id && item.listId === listId)
+      const fallbackIdx = exactIdx >= 0 ? exactIdx : this.queue.findIndex(item => item.musicInfo.id === target.id)
+      if (fallbackIdx >= 0) {
+        this.currentIndex = fallbackIdx
+        this.notifyQueue(true)
+        return
+      }
     }
     this.planFromList(listId, rawList, index)
   }
@@ -288,7 +338,13 @@ class PlayQueueEngine {
       regularItems = fisherYatesShuffle(regularItems)
       this.isShuffled = true
     } else {
-      const curOrigin = this.queue[this.currentIndex]?.originOrder ?? -1
+      let curOrigin = -1
+      for (let i = this.currentIndex; i >= 0; i--) {
+        if (this.queue[i].originOrder >= 0) {
+          curOrigin = this.queue[i].originOrder
+          break
+        }
+      }
       regularItems.sort((a, b) => {
         const aAfter = a.originOrder > curOrigin ? 0 : 1
         const bAfter = b.originOrder > curOrigin ? 0 : 1
@@ -326,12 +382,12 @@ class PlayQueueEngine {
     position: 'next' | 'afterUpNext' = 'afterUpNext',
   ) {
     if (!items.length) return
-    const newEntries: QueueItem[] = items.map((item, idx) => ({
+    const newEntries: QueueItem[] = items.map((item) => ({
       uid: nextUid(),
       listId: item.listId,
       musicInfo: item.musicInfo,
       isUpNext: true,
-      originOrder: 100000 + idx,
+      originOrder: -1,
       sourceLabel: getListDisplayName(item.listId),
     }))
 
@@ -372,7 +428,14 @@ class PlayQueueEngine {
     if (this.currentIndex + 1 < this.queue.length) {
       const cur = this.queue[this.currentIndex]
       const nxt = this.queue[this.currentIndex + 1]
-      if (togglePlayMethod === 'list' && !nxt.isUpNext && !cur.isUpNext && nxt.originOrder < cur.originOrder) {
+      if (
+        togglePlayMethod === 'list' &&
+        !nxt.isUpNext &&
+        !cur.isUpNext &&
+        cur.originOrder >= 0 &&
+        nxt.originOrder >= 0 &&
+        nxt.originOrder < cur.originOrder
+      ) {
         return null
       }
       return nxt
@@ -389,9 +452,20 @@ class PlayQueueEngine {
   advanceNext(togglePlayMethod: LX.AppSetting['player.togglePlayMethod'], isAutoToggle: boolean): QueueItem | null {
     if (this.queue.length === 0) return null
 
+    if (isAutoToggle && togglePlayMethod === 'none') {
+      return null
+    }
+
+    const persistMode: boolean | 'immediate' = AppState.currentState !== 'active' ? 'immediate' : true
+
     if (this.currentIndex < 0) {
       this.currentIndex = 0
-      this.notifyQueue()
+      if (this.queue[0].isUpNext) {
+        const nextQueue = [...this.queue]
+        nextQueue[0] = { ...nextQueue[0], isUpNext: false }
+        this.queue = nextQueue
+      }
+      this.notifyQueue(persistMode)
       return this.queue[0]
     }
 
@@ -399,22 +473,28 @@ class PlayQueueEngine {
       return this.queue[this.currentIndex]
     }
 
-    if (isAutoToggle && togglePlayMethod === 'none') {
-      return null
-    }
-
     if (this.currentIndex + 1 < this.queue.length) {
       const cur = this.queue[this.currentIndex]
       const nxt = this.queue[this.currentIndex + 1]
-      if (isAutoToggle && togglePlayMethod === 'list' && !nxt.isUpNext && !cur.isUpNext && nxt.originOrder < cur.originOrder) {
+      if (
+        isAutoToggle &&
+        togglePlayMethod === 'list' &&
+        !nxt.isUpNext &&
+        !cur.isUpNext &&
+        cur.originOrder >= 0 &&
+        nxt.originOrder >= 0 &&
+        nxt.originOrder < cur.originOrder
+      ) {
         return null
       }
       this.currentIndex += 1
-      // Mark consumed Up Next item as played (no longer pending up-next)
+      // Mark consumed Up Next item as played (immutably)
       if (this.queue[this.currentIndex].isUpNext) {
-        this.queue[this.currentIndex] = { ...this.queue[this.currentIndex], isUpNext: false }
+        const nextQueue = [...this.queue]
+        nextQueue[this.currentIndex] = { ...nextQueue[this.currentIndex], isUpNext: false }
+        this.queue = nextQueue
       }
-      this.notifyQueue()
+      this.notifyQueue(persistMode)
       return this.queue[this.currentIndex]
     }
 
@@ -435,12 +515,12 @@ class PlayQueueEngine {
       this.queue = fresh
       this.currentIndex = 0
       this.isShuffled = true
-      this.notifyQueue()
+      this.notifyQueue(persistMode)
       return this.queue[0]
     }
 
     this.currentIndex = 0
-    this.notifyQueue()
+    this.notifyQueue(persistMode)
     return this.queue[0]
   }
 
@@ -469,7 +549,9 @@ class PlayQueueEngine {
     if (index < 0 || index >= this.queue.length) return
     this.currentIndex = index
     if (this.queue[index].isUpNext) {
-      this.queue[index] = { ...this.queue[index], isUpNext: false }
+      const nextQueue = [...this.queue]
+      nextQueue[index] = { ...nextQueue[index], isUpNext: false }
+      this.queue = nextQueue
     }
     this.notifyQueue()
     if (this.playEntryHandler) {
@@ -632,19 +714,17 @@ class PlayQueueEngine {
     this.history = [entry, ...this.history].slice(0, MAX_HISTORY_ITEMS)
 
     const prevStat = this.stats[info.id]
-    const nextStats: Record<string, PlayStatRecord> = {
-      ...this.stats,
-      [info.id]: {
-        musicId: info.id,
-        musicInfo: info,
-        listId: resolvedListId,
-        playCount: (prevStat?.playCount ?? 0) + 1,
-        lastPlayedAt: now,
-        firstPlayedAt: prevStat?.firstPlayedAt ?? now,
-      },
+    this.stats[info.id] = {
+      musicId: info.id,
+      musicInfo: info,
+      listId: resolvedListId,
+      playCount: (prevStat?.playCount ?? 0) + 1,
+      lastPlayedAt: now,
+      firstPlayedAt: prevStat?.firstPlayedAt ?? now,
     }
-    const statEntries = Object.entries(nextStats)
-    if (statEntries.length > MAX_STATS_ITEMS) {
+    const statKeys = Object.keys(this.stats)
+    if (statKeys.length > MAX_STATS_ITEMS) {
+      const statEntries = Object.entries(this.stats)
       statEntries.sort((a, b) => b[1].lastPlayedAt - a[1].lastPlayedAt)
       const trimmed: Record<string, PlayStatRecord> = {}
       for (const [k, v] of statEntries.slice(0, MAX_STATS_ITEMS)) {
@@ -652,7 +732,7 @@ class PlayQueueEngine {
       }
       this.stats = trimmed
     } else {
-      this.stats = nextStats
+      this.stats = { ...this.stats }
     }
     this.notifyHistory()
   }

@@ -1,28 +1,30 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { ScrollView, StyleSheet, TouchableOpacity, View } from 'react-native'
+import { Animated, ScrollView, StyleSheet, TouchableOpacity, View } from 'react-native'
 import { Icon } from '@/components/common/Icon'
 import Text from '@/components/common/Text'
 import Image from '@/components/common/Image'
-import ProgressBar from '@/components/player/ProgressBar'
 import Popup, { type PopupType } from '@/components/common/Popup'
 import MusicAddModal, { type MusicAddModalType } from '@/components/MusicAddModal'
 import DesktopLyricEnable, { type DesktopLyricEnableType } from '@/components/DesktopLyricEnable'
 import TimeoutExitEditModal, { type TimeoutExitEditModalType, useTimeInfo } from '@/components/TimeoutExitEditModal'
 import SettingPopup, { type SettingPopupType } from '../components/SettingPopup'
 import { useTheme } from '@/store/theme/hook'
-import { useIsPlay, usePlayerMusicInfo, useProgress, useStatusText } from '@/store/player/hook'
+import { useIsPlay, usePlayerMusicInfo } from '@/store/player/hook'
 import { useSettingValue } from '@/store/setting/hook'
-import { useBufferProgress } from '@/plugins/player'
 import { collectMusic, playNext, playPrev, togglePlay, uncollectMusic } from '@/core/player/player'
 import { updateSetting } from '@/core/common'
 import { getListMusics } from '@/utils/listManage'
 import { LIST_IDS, MUSIC_TOGGLE_MODE, MUSIC_TOGGLE_MODE_LIST } from '@/config/constant'
-import { formatPlayTime2 } from '@/utils/common'
 import { toast } from '@/utils/tools'
 import { navigations } from '@/navigation'
 import playerState from '@/store/player/state'
 import commonState from '@/store/common/state'
 import { useI18n } from '@/lang'
+import { AppleLyricsIcon, AppleMoreDotsIcon, AppleQueueIcon } from './AppleIcons'
+import AppleProgressBar from './AppleProgressBar'
+
+const ICON_HIT_SLOP = { top: 8, bottom: 8, left: 6, right: 6 }
+const APPLE_LOVE_RED = '#FA2D48'
 
 export const useIsCurrentLoved = () => {
   const musicInfo = usePlayerMusicInfo()
@@ -114,12 +116,85 @@ export const usePlayModeToggle = () => {
   return { modeIcon, toggleNextPlayMode, togglePlayMethod }
 }
 
+export const AppleArtworkCard = memo(({
+  size,
+  nativeID,
+  onPress,
+}: {
+  size: number
+  nativeID?: string
+  onPress?: () => void
+}) => {
+  const theme = useTheme()
+  const musicInfo = usePlayerMusicInfo()
+  const isPlay = useIsPlay()
+  const scaleAnim = useRef(new Animated.Value(isPlay ? 1 : 0.91)).current
+
+  useEffect(() => {
+    const anim = Animated.spring(scaleAnim, {
+      toValue: isPlay ? 1 : 0.91,
+      useNativeDriver: true,
+      tension: 120,
+      friction: 14,
+    })
+    anim.start()
+    return () => { anim.stop() }
+  }, [isPlay, scaleAnim])
+
+  const radius = Math.min(16, Math.max(10, Math.round(size * 0.055)))
+  const surfaceBg = theme.isDark ? '#262628' : '#EFEFF4'
+
+  const inner = (
+    <Animated.View
+      style={[
+        styles.artShadow,
+        {
+          width: size,
+          height: size,
+          borderRadius: radius,
+          backgroundColor: surfaceBg,
+          elevation: isPlay ? 10 : 4,
+          transform: [{ scale: scaleAnim }],
+        },
+      ]}
+    >
+      <View
+        style={[styles.artClip, { borderRadius: radius }]}
+        nativeID={nativeID}
+      >
+        {musicInfo.pic
+          ? (
+            <Image
+              url={musicInfo.pic}
+              resizeMode="cover"
+              style={styles.artImage}
+            />
+            )
+          : (
+            <View style={styles.artPlaceholder}>
+              <Icon name="album" rawSize={Math.round(size * 0.34)} color={theme['c-font-label']} style={styles.artPlaceholderIcon} />
+            </View>
+            )}
+      </View>
+    </Animated.View>
+  )
+
+  if (!onPress) return inner
+  return (
+    <TouchableOpacity activeOpacity={0.92} onPress={onPress}>
+      {inner}
+    </TouchableOpacity>
+  )
+})
+
 export const AppleTrackMetaRow = memo(({
   variant = 'large',
+  horizontalInset = 24,
   onPressThumb,
   onPressMore,
 }: {
   variant?: 'large' | 'mini'
+  horizontalInset?: number
   onPressThumb?: () => void
   onPressMore: () => void
 }) => {
@@ -129,48 +204,70 @@ export const AppleTrackMetaRow = memo(({
 
   if (variant === 'mini') {
     return (
-      <View style={styles.miniRow}>
-        <TouchableOpacity
-          activeOpacity={0.75}
-          onPress={onPressThumb}
-          style={{ ...styles.miniThumbWrap, backgroundColor: theme['c-button-background'] }}
-        >
-          <Image url={musicInfo.pic} style={styles.miniThumb} />
-        </TouchableOpacity>
-        <TouchableOpacity
-          activeOpacity={0.75}
-          onPress={onPressThumb}
-          style={styles.metaTextCol}
-        >
-          <Text size={15} color={theme['c-font']} style={styles.titleBold} numberOfLines={1}>
-            {musicInfo.name || '未在播放'}
-          </Text>
-          <Text size={12} color={theme['c-font-label']} numberOfLines={1} style={styles.artistSub}>
-            {musicInfo.singer || '未知歌手'}
-          </Text>
-        </TouchableOpacity>
-        <View style={styles.metaActions}>
+      <View style={styles.miniWrap}>
+        <View style={[styles.miniRow, { paddingHorizontal: horizontalInset }]}>
           <TouchableOpacity
-            style={{ ...styles.circleIconBtn, backgroundColor: theme['c-button-background'] }}
-            activeOpacity={0.65}
-            onPress={toggleLove}
+            activeOpacity={0.75}
+            onPress={onPressThumb}
+            style={[styles.miniThumbWrap, { backgroundColor: theme.isDark ? '#262628' : '#EFEFF4' }]}
           >
-            <Icon name="love" size={15} color={loved ? theme['c-primary'] : theme['c-font-label']} />
+            {musicInfo.pic
+              ? <Image url={musicInfo.pic} style={styles.miniThumb} />
+              : <Icon name="album" rawSize={20} color={theme['c-font-label']} style={styles.artPlaceholderIcon} />}
           </TouchableOpacity>
           <TouchableOpacity
-            style={{ ...styles.circleIconBtn, backgroundColor: theme['c-button-background'] }}
-            activeOpacity={0.65}
-            onPress={onPressMore}
+            activeOpacity={0.75}
+            onPress={onPressThumb}
+            style={styles.metaTextCol}
           >
-            <Icon name="dots-vertical" size={15} color={theme['c-font-label']} />
+            <Text size={15} color={theme['c-font']} style={styles.titleBold} numberOfLines={1}>
+              {musicInfo.name || '未在播放'}
+            </Text>
+            <Text size={12} color={theme['c-font-label']} numberOfLines={1} style={styles.artistSub}>
+              {musicInfo.singer || '未知歌手'}
+            </Text>
           </TouchableOpacity>
+          <View style={styles.metaActions}>
+            <TouchableOpacity
+              style={styles.plainIconBtn}
+              hitSlop={ICON_HIT_SLOP}
+              activeOpacity={0.55}
+              onPress={toggleLove}
+            >
+              <Icon
+                name="love"
+                rawSize={19}
+                color={loved ? APPLE_LOVE_RED : theme['c-font-label']}
+                style={loved ? undefined : styles.mutedIcon}
+              />
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={styles.plainIconBtn}
+              hitSlop={ICON_HIT_SLOP}
+              activeOpacity={0.55}
+              onPress={onPressMore}
+            >
+              <View style={styles.moreDotsOpacity}>
+                <AppleMoreDotsIcon color={theme['c-font-label']} size={3.6} />
+              </View>
+            </TouchableOpacity>
+          </View>
         </View>
+        <View
+          style={[
+            styles.miniHairline,
+            {
+              marginHorizontal: horizontalInset,
+              backgroundColor: theme['c-font'],
+            },
+          ]}
+        />
       </View>
     )
   }
 
   return (
-    <View style={styles.largeRow}>
+    <View style={[styles.largeRow, { paddingHorizontal: horizontalInset }]}>
       <View style={styles.metaTextCol}>
         <Text size={20} color={theme['c-font']} style={styles.titleBold} numberOfLines={1}>
           {musicInfo.name || '未在播放'}
@@ -181,77 +278,79 @@ export const AppleTrackMetaRow = memo(({
       </View>
       <View style={styles.metaActions}>
         <TouchableOpacity
-          style={{ ...styles.circleIconBtn, backgroundColor: theme['c-button-background'] }}
-          activeOpacity={0.65}
+          style={styles.plainIconBtn}
+          hitSlop={ICON_HIT_SLOP}
+          activeOpacity={0.55}
           onPress={toggleLove}
         >
-          <Icon name="love" size={16} color={loved ? theme['c-primary'] : theme['c-font-label']} />
+          <Icon
+            name="love"
+            rawSize={21}
+            color={loved ? APPLE_LOVE_RED : theme['c-font-label']}
+            style={loved ? undefined : styles.mutedIcon}
+          />
         </TouchableOpacity>
         <TouchableOpacity
-          style={{ ...styles.circleIconBtn, backgroundColor: theme['c-button-background'] }}
-          activeOpacity={0.65}
+          style={styles.plainIconBtn}
+          hitSlop={ICON_HIT_SLOP}
+          activeOpacity={0.55}
           onPress={onPressMore}
         >
-          <Icon name="dots-vertical" size={16} color={theme['c-font-label']} />
+          <View style={styles.moreDotsOpacity}>
+            <AppleMoreDotsIcon color={theme['c-font-label']} size={4} />
+          </View>
         </TouchableOpacity>
       </View>
     </View>
   )
 })
 
-export const AppleProgressSection = memo(() => {
-  const theme = useTheme()
-  const { nowPlayTime, maxPlayTime, nowPlayTimeStr, progress } = useProgress()
-  const buffered = useBufferProgress()
-  const statusText = useStatusText()
-
-  const remainingStr = useMemo(() => {
-    if (!maxPlayTime || maxPlayTime <= 0) return '-00:00'
-    const rem = Math.max(0, Math.floor(maxPlayTime - nowPlayTime))
-    return `-${formatPlayTime2(rem)}`
-  }, [maxPlayTime, nowPlayTime])
-
-  return (
-    <View style={styles.progressSection}>
-      <ProgressBar progress={progress} duration={maxPlayTime} buffered={buffered} />
-      <View style={styles.timeRow}>
-        <Text size={11} color={theme['c-font-label']}>{nowPlayTimeStr}</Text>
-        <View style={styles.statusWrap}>
-          {statusText
-            ? <Text size={11} color={theme['c-font-label']} numberOfLines={1}>{statusText}</Text>
-            : null}
-        </View>
-        <Text size={11} color={theme['c-font-label']}>{remainingStr}</Text>
-      </View>
-    </View>
-  )
+export const AppleProgressSection = memo(({ horizontalInset = 24 }: { horizontalInset?: number }) => {
+  return <AppleProgressBar horizontalInset={horizontalInset} />
 })
 
-export const AppleTransportRow = memo(({ compact = false }: { compact?: boolean }) => {
+export const AppleTransportRow = memo(({
+  compact = false,
+  horizontalInset = 24,
+}: {
+  compact?: boolean
+  horizontalInset?: number
+}) => {
   const theme = useTheme()
   const isPlay = useIsPlay()
-  const skipSize = compact ? 24 : 28
-  const playSize = compact ? 34 : 40
+  const skipSize = compact ? 25 : 29
+  const playSize = compact ? 36 : 42
 
   return (
-    <View style={{ ...styles.transportRow, paddingVertical: compact ? 2 : 6 }}>
+    <View
+      style={[
+        styles.transportRow,
+        {
+          paddingHorizontal: horizontalInset,
+          paddingVertical: compact ? 4 : 8,
+        },
+      ]}
+    >
       <TouchableOpacity
         style={styles.transportBtn}
-        activeOpacity={0.55}
+        hitSlop={ICON_HIT_SLOP}
+        activeOpacity={0.5}
         onPress={() => { void playPrev() }}
       >
         <Icon name="prevMusic" color={theme['c-font']} rawSize={skipSize} />
       </TouchableOpacity>
       <TouchableOpacity
         style={styles.playMainBtn}
-        activeOpacity={0.55}
+        hitSlop={ICON_HIT_SLOP}
+        activeOpacity={0.5}
         onPress={togglePlay}
       >
         <Icon name={isPlay ? 'pause' : 'play'} color={theme['c-font']} rawSize={playSize} />
       </TouchableOpacity>
       <TouchableOpacity
         style={styles.transportBtn}
-        activeOpacity={0.55}
+        hitSlop={ICON_HIT_SLOP}
+        activeOpacity={0.5}
         onPress={() => { void playNext() }}
       >
         <Icon name="nextMusic" color={theme['c-font']} rawSize={skipSize} />
@@ -263,55 +362,70 @@ export const AppleTransportRow = memo(({ compact = false }: { compact?: boolean 
 export const AppleBottomToolbar = memo(({
   lyricsActive,
   queueActive,
+  horizontalInset = 24,
   onToggleLyrics,
   onToggleQueue,
 }: {
   lyricsActive: boolean
   queueActive: boolean
+  horizontalInset?: number
   onToggleLyrics: () => void
   onToggleQueue: () => void
 }) => {
   const theme = useTheme()
-  const { modeIcon, toggleNextPlayMode } = usePlayModeToggle()
+  const { modeIcon, toggleNextPlayMode, togglePlayMethod } = usePlayModeToggle()
+  const isSpecialMode = togglePlayMethod === MUSIC_TOGGLE_MODE.random || togglePlayMethod === MUSIC_TOGGLE_MODE.singleLoop
+  const activeFg = theme.isDark ? '#181818' : '#ffffff'
 
   return (
-    <View style={styles.bottomBar}>
+    <View style={[styles.bottomBar, { paddingHorizontal: horizontalInset }]}>
       <TouchableOpacity
-        style={{
-          ...styles.bottomPillBtn,
-          backgroundColor: lyricsActive ? theme['c-primary'] : 'transparent',
-        }}
-        activeOpacity={0.65}
+        style={[
+          styles.bottomPillBtn,
+          lyricsActive ? { backgroundColor: theme['c-primary'] } : undefined,
+        ]}
+        hitSlop={ICON_HIT_SLOP}
+        activeOpacity={0.6}
         onPress={onToggleLyrics}
       >
-        <Icon
-          name="lyric-on"
-          size={19}
-          color={lyricsActive ? '#ffffff' : theme['c-font-label']}
-        />
+        <View style={lyricsActive ? undefined : styles.toolbarInactiveOpacity}>
+          <AppleLyricsIcon
+            active={lyricsActive}
+            color={lyricsActive ? activeFg : theme['c-font-label']}
+            cutoutColor={lyricsActive ? theme['c-primary'] : theme['c-content-background']}
+          />
+        </View>
       </TouchableOpacity>
 
       <TouchableOpacity
         style={styles.bottomPillBtn}
-        activeOpacity={0.65}
+        hitSlop={ICON_HIT_SLOP}
+        activeOpacity={0.6}
         onPress={toggleNextPlayMode}
       >
-        <Icon name={modeIcon} size={19} color={theme['c-font-label']} />
+        <Icon
+          name={modeIcon}
+          rawSize={19}
+          color={isSpecialMode ? theme['c-primary'] : theme['c-font-label']}
+          style={isSpecialMode ? undefined : styles.toolbarInactiveOpacity}
+        />
+        {isSpecialMode
+          ? <View style={[styles.modeActiveDot, { backgroundColor: theme['c-primary'] }]} />
+          : null}
       </TouchableOpacity>
 
       <TouchableOpacity
-        style={{
-          ...styles.bottomPillBtn,
-          backgroundColor: queueActive ? theme['c-primary'] : 'transparent',
-        }}
-        activeOpacity={0.65}
+        style={[
+          styles.bottomPillBtn,
+          queueActive ? { backgroundColor: theme['c-primary'] } : undefined,
+        ]}
+        hitSlop={ICON_HIT_SLOP}
+        activeOpacity={0.6}
         onPress={onToggleQueue}
       >
-        <Icon
-          name="menu"
-          size={19}
-          color={queueActive ? '#ffffff' : theme['c-font-label']}
-        />
+        <View style={queueActive ? undefined : styles.toolbarInactiveOpacity}>
+          <AppleQueueIcon color={queueActive ? activeFg : theme['c-font-label']} />
+        </View>
       </TouchableOpacity>
     </View>
   )
@@ -383,19 +497,23 @@ export const AppleMoreMenu = memo(({
         <ScrollView style={styles.moreList} showsVerticalScrollIndicator={false}>
           <TouchableOpacity
             style={{ ...styles.moreItem, borderBottomColor: theme['c-border-background'] }}
-            activeOpacity={0.65}
+            activeOpacity={0.6}
             onPress={handleAddToPlaylist}
           >
-            <Icon name="add-music" size={17} color={theme['c-font']} />
+            <View style={styles.moreIconTile}>
+              <Icon name="add-music" rawSize={18} color={theme['c-font']} />
+            </View>
             <Text size={14} style={styles.moreLabel}>添加到歌单</Text>
           </TouchableOpacity>
 
           <TouchableOpacity
             style={{ ...styles.moreItem, borderBottomColor: direction === 'horizontal' ? theme['c-border-background'] : 'transparent' }}
-            activeOpacity={0.65}
+            activeOpacity={0.6}
             onPress={handleOpenSettings}
           >
-            <Icon name="slider" size={17} color={theme['c-font']} />
+            <View style={styles.moreIconTile}>
+              <Icon name="slider" rawSize={18} color={theme['c-font']} />
+            </View>
             <Text size={14} style={styles.moreLabel}>播放与歌词设置（音量 / 倍速 / 字号）</Text>
           </TouchableOpacity>
 
@@ -404,14 +522,16 @@ export const AppleMoreMenu = memo(({
               <>
                 <TouchableOpacity
                   style={{ ...styles.moreItem, borderBottomColor: theme['c-border-background'] }}
-                  activeOpacity={0.65}
+                  activeOpacity={0.6}
                   onPress={handleToggleDesktopLyric}
                 >
-                  <Icon
-                    name={enabledDesktopLyric ? 'lyric-on' : 'lyric-off'}
-                    size={17}
-                    color={enabledDesktopLyric ? theme['c-primary'] : theme['c-font']}
-                  />
+                  <View style={styles.moreIconTile}>
+                    <AppleLyricsIcon
+                      active={enabledDesktopLyric}
+                      color={enabledDesktopLyric ? theme['c-primary'] : theme['c-font']}
+                      cutoutColor={theme['c-content-background']}
+                    />
+                  </View>
                   <Text size={14} style={styles.moreLabel}>
                     {enabledDesktopLyric ? '关闭悬浮桌面歌词' : '开启悬浮桌面歌词'}
                   </Text>
@@ -419,14 +539,16 @@ export const AppleMoreMenu = memo(({
 
                 <TouchableOpacity
                   style={{ ...styles.moreItem, borderBottomColor: theme['c-border-background'] }}
-                  activeOpacity={0.65}
+                  activeOpacity={0.6}
                   onPress={handleOpenTimeout}
                 >
-                  <Icon
-                    name="music_time"
-                    size={17}
-                    color={timeInfo.active ? theme['c-primary'] : theme['c-font']}
-                  />
+                  <View style={styles.moreIconTile}>
+                    <Icon
+                      name="music_time"
+                      rawSize={18}
+                      color={timeInfo.active ? theme['c-primary'] : theme['c-font']}
+                    />
+                  </View>
                   <Text size={14} style={styles.moreLabel}>
                     {timeInfo.active ? '定时退出（已开启）' : '定时退出'}
                   </Text>
@@ -434,10 +556,12 @@ export const AppleMoreMenu = memo(({
 
                 <TouchableOpacity
                   style={{ ...styles.moreItem, borderBottomColor: 'transparent' }}
-                  activeOpacity={0.65}
+                  activeOpacity={0.6}
                   onPress={handleOpenComments}
                 >
-                  <Icon name="comment" size={17} color={theme['c-font']} />
+                  <View style={styles.moreIconTile}>
+                    <Icon name="comment" rawSize={18} color={theme['c-font']} />
+                  </View>
                   <Text size={14} style={styles.moreLabel}>查看歌曲评论</Text>
                 </TouchableOpacity>
               </>
@@ -465,25 +589,57 @@ export const AppleMoreMenu = memo(({
 })
 
 const styles = StyleSheet.create({
+  artShadow: {
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  artClip: {
+    width: '100%',
+    height: '100%',
+    overflow: 'hidden',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  artImage: {
+    width: '100%',
+    height: '100%',
+  },
+  artPlaceholder: {
+    flex: 1,
+    width: '100%',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  artPlaceholderIcon: {
+    opacity: 0.42,
+  },
   largeRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: 18,
-    paddingTop: 6,
-    paddingBottom: 4,
+    paddingTop: 10,
+    paddingBottom: 6,
+  },
+  miniWrap: {
+    width: '100%',
   },
   miniRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: 14,
-    paddingVertical: 6,
+    paddingVertical: 8,
+  },
+  miniHairline: {
+    height: StyleSheet.hairlineWidth,
+    opacity: 0.12,
   },
   miniThumbWrap: {
     width: 44,
     height: 44,
     borderRadius: 8,
     overflow: 'hidden',
-    marginRight: 10,
+    marginRight: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+    elevation: 2,
   },
   miniThumb: {
     width: 44,
@@ -493,88 +649,94 @@ const styles = StyleSheet.create({
   metaTextCol: {
     flex: 1,
     minWidth: 0,
-    paddingRight: 8,
+    paddingRight: 14,
   },
   titleBold: {
     fontWeight: '700',
+    letterSpacing: -0.2,
   },
   artistLarge: {
-    marginTop: 2,
-    opacity: 0.8,
+    marginTop: 3,
+    opacity: 0.7,
+    fontWeight: '500',
   },
   artistSub: {
     marginTop: 2,
-    opacity: 0.78,
+    opacity: 0.68,
   },
   metaActions: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    gap: 6,
   },
-  circleIconBtn: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
+  plainIconBtn: {
+    width: 36,
+    height: 36,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  progressSection: {
-    paddingHorizontal: 18,
-    paddingTop: 0,
+  mutedIcon: {
+    opacity: 0.56,
   },
-  timeRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginTop: -4,
-  },
-  statusWrap: {
-    flex: 1,
-    alignItems: 'center',
-    paddingHorizontal: 8,
+  moreDotsOpacity: {
+    opacity: 0.74,
   },
   transportRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-evenly',
-    paddingHorizontal: 16,
   },
   transportBtn: {
-    width: 48,
-    height: 44,
+    width: 52,
+    height: 46,
     alignItems: 'center',
     justifyContent: 'center',
   },
   playMainBtn: {
-    width: 58,
-    height: 48,
+    width: 64,
+    height: 50,
     alignItems: 'center',
     justifyContent: 'center',
   },
   bottomBar: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-around',
-    paddingHorizontal: 20,
-    paddingTop: 0,
-    paddingBottom: 8,
+    justifyContent: 'space-between',
+    paddingTop: 4,
+    paddingBottom: 10,
   },
   bottomPillBtn: {
     width: 44,
     height: 34,
-    borderRadius: 17,
+    borderRadius: 10,
     alignItems: 'center',
     justifyContent: 'center',
   },
+  toolbarInactiveOpacity: {
+    opacity: 0.68,
+  },
+  modeActiveDot: {
+    position: 'absolute',
+    bottom: 2,
+    width: 4,
+    height: 4,
+    borderRadius: 2,
+  },
   moreList: {
-    paddingBottom: 10,
+    paddingBottom: 12,
   },
   moreItem: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: 16,
+    paddingHorizontal: 18,
     paddingVertical: 13,
-    borderBottomWidth: 0.5,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+  moreIconTile: {
+    width: 30,
+    height: 30,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   moreLabel: {
     marginLeft: 12,

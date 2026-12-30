@@ -10,11 +10,14 @@ import android.content.IntentFilter;
 import android.content.res.Configuration;
 import android.content.res.Resources;
 import android.graphics.Rect;
+import android.hardware.display.DisplayManager;
 import android.net.Uri;
 import android.net.wifi.WifiInfo;
 import android.net.wifi.WifiManager;
 import android.os.Build;
+import android.util.DisplayMetrics;
 import android.util.Log;
+import android.view.Display;
 import android.view.Window;
 import android.view.WindowManager;
 
@@ -27,11 +30,15 @@ import com.facebook.react.bridge.Promise;
 import com.facebook.react.bridge.ReactApplicationContext;
 import com.facebook.react.bridge.ReactContextBaseJavaModule;
 import com.facebook.react.bridge.ReactMethod;
+import com.facebook.react.bridge.UiThreadUtil;
 import com.facebook.react.bridge.WritableArray;
 import com.facebook.react.bridge.WritableMap;
 import com.facebook.react.bridge.WritableNativeArray;
 
 import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.nio.charset.StandardCharsets;
 import java.util.Locale;
 import java.util.Objects;
 
@@ -407,25 +414,155 @@ public class UtilsModule extends ReactContextBaseJavaModule {
 
   @ReactMethod
   public void getWindowSize(Promise promise) {
-    WritableMap params = Arguments.createMap();
-
     Activity currentActivity = reactContext.getCurrentActivity();
     if (currentActivity == null) {
+      WritableMap params = Arguments.createMap();
       params.putInt("width", 0);
       params.putInt("height", 0);
       promise.resolve(params);
       return;
     }
-    // 获取当前应用可用区域大小
-    Window window = currentActivity.getWindow();
-    Rect rect = new Rect();
-    window.getDecorView().getWindowVisibleDisplayFrame(rect);
-    // View decorView = window.getDecorView();
-    // int width = decorView.getMeasuredWidth();
-    // int height = decorView.getMeasuredHeight();
-    params.putInt("width", rect.width());
-    params.putInt("height", rect.height());
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+      try {
+        WindowManager wm = currentActivity.getWindowManager();
+        if (wm != null) {
+          Rect bounds = wm.getCurrentWindowMetrics().getBounds();
+          WritableMap params = Arguments.createMap();
+          params.putInt("width", bounds.width());
+          params.putInt("height", bounds.height());
+          promise.resolve(params);
+          return;
+        }
+      } catch (Exception ignored) {}
+    }
+    UiThreadUtil.runOnUiThread(() -> {
+      WritableMap params = Arguments.createMap();
+      try {
+        Activity act = reactContext.getCurrentActivity();
+        if (act == null || act.getWindow() == null) {
+          params.putInt("width", 0);
+          params.putInt("height", 0);
+        } else {
+          Rect rect = new Rect();
+          act.getWindow().getDecorView().getWindowVisibleDisplayFrame(rect);
+          params.putInt("width", rect.width());
+          params.putInt("height", rect.height());
+        }
+      } catch (Exception e) {
+        params.putInt("width", 0);
+        params.putInt("height", 0);
+      }
+      promise.resolve(params);
+    });
+  }
+
+  @ReactMethod
+  @SuppressWarnings("deprecation")
+  public void getDisplaySize(Promise promise) {
+    WritableMap params = Arguments.createMap();
+    try {
+      Context appCtx = reactContext.getApplicationContext();
+      int widthPx = 0;
+      int heightPx = 0;
+      Activity currentActivity = reactContext.getCurrentActivity();
+      DisplayMetrics baseDm = currentActivity != null
+        ? currentActivity.getResources().getDisplayMetrics()
+        : appCtx.getResources().getDisplayMetrics();
+      float density = baseDm.density > 0f ? baseDm.density : appCtx.getResources().getDisplayMetrics().density;
+      float fontScale = currentActivity != null
+        ? currentActivity.getResources().getConfiguration().fontScale
+        : appCtx.getResources().getConfiguration().fontScale;
+
+      WindowManager wm = (WindowManager) appCtx.getSystemService(Context.WINDOW_SERVICE);
+      if (wm != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+        Rect maxBounds = wm.getMaximumWindowMetrics().getBounds();
+        widthPx = maxBounds.width();
+        heightPx = maxBounds.height();
+      }
+      Display defaultDisplay = null;
+      DisplayManager displayManager = (DisplayManager) appCtx.getSystemService(Context.DISPLAY_SERVICE);
+      if (displayManager != null) {
+        defaultDisplay = displayManager.getDisplay(Display.DEFAULT_DISPLAY);
+      }
+      if ((widthPx <= 0 || heightPx <= 0) && defaultDisplay != null) {
+        DisplayMetrics realDm = new DisplayMetrics();
+        defaultDisplay.getRealMetrics(realDm);
+        widthPx = realDm.widthPixels;
+        heightPx = realDm.heightPixels;
+        if (realDm.density > 0f && density <= 0f) density = realDm.density;
+      }
+      if ((widthPx <= 0 || heightPx <= 0) && defaultDisplay != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+        Display.Mode mode = defaultDisplay.getMode();
+        if (mode != null) {
+          widthPx = mode.getPhysicalWidth();
+          heightPx = mode.getPhysicalHeight();
+        }
+      }
+      if (widthPx <= 0 || heightPx <= 0) {
+        widthPx = baseDm.widthPixels;
+        heightPx = baseDm.heightPixels;
+      }
+
+      params.putInt("widthPx", widthPx);
+      params.putInt("heightPx", heightPx);
+      params.putDouble("density", density > 0f ? density : 1.0);
+      params.putDouble("fontScale", (fontScale > 0.5f && fontScale < 3.0f) ? fontScale : 1.0);
+    } catch (Exception e) {
+      params.putInt("widthPx", 0);
+      params.putInt("heightPx", 0);
+      params.putDouble("density", 1.0);
+      params.putDouble("fontScale", 1.0);
+    }
     promise.resolve(params);
+  }
+
+  private static void copyFileWithSync(File src, File dst) throws Exception {
+    try (FileInputStream fis = new FileInputStream(src);
+         FileOutputStream fos = new FileOutputStream(dst)) {
+      byte[] buf = new byte[16384];
+      int n;
+      while ((n = fis.read(buf)) > 0) {
+        fos.write(buf, 0, n);
+      }
+      fos.flush();
+      fos.getFD().sync();
+    }
+  }
+
+  @ReactMethod
+  public void writeFileAtomic(final String path, final String content, final Promise promise) {
+    new Thread(() -> {
+      try {
+        File dest = new File(path);
+        File parent = dest.getParentFile();
+        if (parent != null && !parent.exists()) {
+          //noinspection ResultOfMethodCallIgnored
+          parent.mkdirs();
+        }
+        File tmp = new File(path + ".tmp");
+        File bak = new File(path + ".bak");
+        byte[] bytes = content.getBytes(StandardCharsets.UTF_8);
+        try (FileOutputStream fos = new FileOutputStream(tmp)) {
+          fos.write(bytes);
+          fos.flush();
+          fos.getFD().sync();
+        }
+        if (dest.exists() && dest.length() > 0) {
+          try {
+            copyFileWithSync(dest, bak);
+          } catch (Exception ignored) {}
+        }
+        boolean renamed = tmp.renameTo(dest);
+        if (!renamed) {
+          copyFileWithSync(tmp, dest);
+          //noinspection ResultOfMethodCallIgnored
+          tmp.delete();
+        }
+        promise.resolve(true);
+      } catch (Exception e) {
+        promise.reject("WRITE_ATOMIC_ERROR", e.getMessage(), e);
+      }
+    }).start();
   }
 
   @ReactMethod

@@ -152,7 +152,8 @@ const handleVoiceCommand = async(cmd: VoiceCommand, isRetry = false): Promise<vo
     }
   } catch (err: any) {
     console.log('voice command error:', err?.message)
-    if (!isRetry) {
+    const isPlaybackCmd = cmd.type === 'player' || cmd.type === 'playFavorite' || cmd.type === 'continuePlay'
+    if (!isRetry && isPlaybackCmd) {
       await recoverPlayer()
       await handleVoiceCommand(cmd, true)
       return

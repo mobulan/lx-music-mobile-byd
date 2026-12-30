@@ -49,7 +49,7 @@ export default memo(({ active, compact = false }: { active: boolean, compact?: b
           onPress={() => { handlePlayAt(index) }}
         >
           <View style={styles.indexBox}>
-            <Text size={11} color={theme['c-font-label']}>{index + 1}</Text>
+            <Text size={11} color={theme['c-font-label']} numberOfLines={1}>{index + 1}</Text>
           </View>
           <View style={styles.infoBox}>
             <Text size={compact ? 13 : 14} numberOfLines={1}>{item.musicInfo.name}</Text>
@@ -199,7 +199,8 @@ const styles = createStyle({
     minWidth: 0,
   },
   indexBox: {
-    width: 28,
+    minWidth: 38,
+    paddingRight: 4,
     alignItems: 'center',
   },
   infoBox: {

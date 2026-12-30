@@ -29,7 +29,7 @@ export interface TextProps extends _TextProps {
 //   }
 // }
 
-export default memo(({ style, size = 15, color, children, ...props }: TextProps) => {
+export default memo(({ style, size = 15, color, allowFontScaling = false, children, ...props }: TextProps) => {
   const theme = useTheme()
   const textShadow = useTextShadow()
   style = StyleSheet.compose(textShadow ? {
@@ -47,6 +47,7 @@ export default memo(({ style, size = 15, color, children, ...props }: TextProps)
 
   return (
     <Text
+      allowFontScaling={allowFontScaling}
       style={style}
       {...props}
     >{children}</Text>
@@ -63,7 +64,7 @@ export interface AnimatedTextProps extends _AnimatedTextProps {
    */
   color?: ColorValue
 }
-export const AnimatedText = ({ style, size = 15, color, children, ...props }: AnimatedTextProps) => {
+export const AnimatedText = ({ style, size = 15, color, allowFontScaling = false, children, ...props }: AnimatedTextProps) => {
   const theme = useTheme()
   const textShadow = useTextShadow()
   style = StyleSheet.compose(textShadow ? {
@@ -79,7 +80,7 @@ export const AnimatedText = ({ style, size = 15, color, children, ...props }: An
     color: color ?? theme['c-font'],
   }, style as TextStyle)
 
-  return <Animated.Text style={style} {...props}>{children}</Animated.Text>
+  return <Animated.Text allowFontScaling={allowFontScaling} style={style} {...props}>{children}</Animated.Text>
 }
 
 
@@ -98,7 +99,7 @@ export interface AnimatedColorTextProps extends _AnimatedTextProps {
    */
   opacity?: number
 }
-export const AnimatedColorText = ({ style, size = 15, opacity: _opacity, color: _color, children, ...props }: AnimatedColorTextProps) => {
+export const AnimatedColorText = ({ style, size = 15, opacity: _opacity, color: _color, allowFontScaling = false, children, ...props }: AnimatedColorTextProps) => {
   const theme = useTheme()
   const textShadow = useTextShadow()
 
@@ -120,5 +121,5 @@ export const AnimatedColorText = ({ style, size = 15, opacity: _opacity, color: 
     opacity,
   }, style as TextStyle)
 
-  return <Animated.Text style={style} {...props}>{children}</Animated.Text>
+  return <Animated.Text allowFontScaling={allowFontScaling} style={style} {...props}>{children}</Animated.Text>
 }

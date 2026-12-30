@@ -61,7 +61,11 @@ const saveViewPrevStateThrottle = throttle((state) => {
   void saveData(viewPrevStateKey, state)
 }, 1000)
 
-export const getFontSize = async() => (await getData<number>(fontSizeKey) ?? 1)
+export const getFontSize = async() => {
+  const val = await getData<number>(fontSizeKey)
+  if (typeof val === 'number' && Number.isFinite(val) && val >= 0.7 && val <= 1.6) return val
+  return 1
+}
 export const saveFontSize = async(size: number) => {
   await saveData(fontSizeKey, size)
 }

@@ -30,6 +30,7 @@ const SORT_OPTIONS: Array<{ value: SmartPlaylistSort, label: string }> = [
 
 export default memo(({ active, compact = false }: { active: boolean, compact?: boolean }) => {
   const theme = useTheme()
+  const primaryFg = theme.isDark ? '#181818' : '#ffffff'
   const rules = useSmartPlaylistRules()
   const { stats } = usePlayHistory()
 
@@ -127,7 +128,7 @@ export default memo(({ active, compact = false }: { active: boolean, compact?: b
             style={{ ...styles.primaryBtn, backgroundColor: theme['c-primary'] }}
             onPress={handleCreateRule}
           >
-            <Text size={12} color="#ffffff">保存规则</Text>
+            <Text size={12} color={primaryFg}>保存规则</Text>
           </TouchableOpacity>
         </View>
 
@@ -150,7 +151,7 @@ export default memo(({ active, compact = false }: { active: boolean, compact?: b
                 style={{ ...styles.optionChip, backgroundColor: on ? theme['c-primary'] : theme['c-button-background'] }}
                 onPress={() => { setFormScope(opt.value) }}
               >
-                <Text size={12} color={on ? '#ffffff' : theme['c-button-font']}>{opt.label}</Text>
+                <Text size={12} color={on ? primaryFg : theme['c-button-font']}>{opt.label}</Text>
               </TouchableOpacity>
             )
           })}
@@ -184,7 +185,7 @@ export default memo(({ active, compact = false }: { active: boolean, compact?: b
                 style={{ ...styles.optionChip, backgroundColor: on ? theme['c-primary'] : theme['c-button-background'] }}
                 onPress={() => { setFormSort(opt.value) }}
               >
-                <Text size={12} color={on ? '#ffffff' : theme['c-button-font']}>{opt.label}</Text>
+                <Text size={12} color={on ? primaryFg : theme['c-button-font']}>{opt.label}</Text>
               </TouchableOpacity>
             )
           })}
@@ -195,7 +196,7 @@ export default memo(({ active, compact = false }: { active: boolean, compact?: b
             style={{ ...styles.optionChip, backgroundColor: formNeverPlayed ? theme['c-primary'] : theme['c-button-background'] }}
             onPress={() => { setFormNeverPlayed(v => !v) }}
           >
-            <Text size={12} color={formNeverPlayed ? '#ffffff' : theme['c-button-font']}>
+            <Text size={12} color={formNeverPlayed ? primaryFg : theme['c-button-font']}>
               {formNeverPlayed ? '✓ 仅从未播放' : '仅从未播放'}
             </Text>
           </TouchableOpacity>
@@ -319,7 +320,7 @@ export default memo(({ active, compact = false }: { active: boolean, compact?: b
           onPress={() => { setCreating(true) }}
           activeOpacity={0.7}
         >
-          <Text size={12} color="#ffffff">+ 新建规则</Text>
+          <Text size={12} color={primaryFg}>+ 新建规则</Text>
         </TouchableOpacity>
       </View>
 

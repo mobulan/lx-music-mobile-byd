@@ -4,35 +4,45 @@
  * ui设计基准,iphone 6
  * width:375
  * height:667
+ *
+ * BYD 车机修复：
+ * 1. 始终基于物理全屏分辨率（DisplayMetrics）动态计算 dp 缩放，避免车机重启时在三分屏/未布局小窗口启动导致字号与 UI 永久塌缩；
+ * 2. 统一在 dp 空间内按上限 1.3x 缩放（配合 Text/Icon 默认 allowFontScaling=false），
+ *    杜绝低密度车机（1.5x）物理像素放大至 1.92x 溢出三分屏或高密度手机缩水。
  */
-import { PixelRatio } from 'react-native'
+import { Dimensions } from 'react-native'
 import { windowSizeTools } from './windowSizeTools'
 
 // 高保真的宽度和高度
 const designWidth = 375.0
 const designHeight = 667.0
+const MAX_DP_SCALE = 1.3
 
-// 获取屏幕的dp
-const size = windowSizeTools.getSize()
-// console.log('size', size)
-let screenW = size.width
-let screenH = size.height
-if (screenW > screenH) {
-  const temp = screenW
-  screenW = screenH
-  screenH = temp
+const getDisplayScaleMetrics = () => {
+  const dm = windowSizeTools.getDisplayMetrics()
+  const rnScreen = Dimensions.get('screen')
+
+  const dmShortDp = dm.width > 0 && dm.height > 0 ? Math.min(dm.width, dm.height) : 0
+  const dmLongDp = dm.width > 0 && dm.height > 0 ? Math.max(dm.width, dm.height) : 0
+  const rnW = Math.round(rnScreen.width || 0)
+  const rnH = Math.round(rnScreen.height || 0)
+  const rnShortDp = rnW > 0 && rnH > 0 ? Math.min(rnW, rnH) : 0
+  const rnLongDp = rnW > 0 && rnH > 0 ? Math.max(rnW, rnH) : 0
+
+  const shortDp = Math.max(designWidth, dmShortDp, rnShortDp)
+  const longDp = Math.max(designHeight, dmLongDp, rnLongDp)
+  const dpScale = Math.min(shortDp / designWidth, longDp / designHeight, MAX_DP_SCALE)
+
+  const rawUserFont = global.lx?.fontSize
+  const userFontSize = typeof rawUserFont === 'number' && Number.isFinite(rawUserFont) && rawUserFont >= 0.7 && rawUserFont <= 1.6
+    ? rawUserFont
+    : 1
+
+  return {
+    dpScale,
+    userFontSize,
+  }
 }
-let fontScale = PixelRatio.getFontScale()
-let pixelRatio = PixelRatio.get()
-// 根据dp获取屏幕的px
-let screenPxW = PixelRatio.getPixelSizeForLayoutSize(screenW)
-let screenPxH = PixelRatio.getPixelSizeForLayoutSize(screenH)
-// console.log(screenPxW, screenPxH)
-
-const scaleW = screenPxW / designWidth
-const scaleH = screenPxH / designHeight
-const scale = Math.min(scaleW, scaleH, 3.1)
-// console.log(scale)
 
 /**
  * 设置text
@@ -40,18 +50,13 @@ const scale = Math.min(scaleW, scaleH, 3.1)
  * @returns dp
  */
 export function getTextSize(size: number) {
-  // console.log('screenW======' + screenW)
-  // console.log('screenPxW======' + screenPxW)
-  let scaleWidth = screenW / designWidth
-  let scaleHeight = screenH / designHeight
-  // console.log(scaleWidth, scaleHeight)
-  let scale = Math.min(scaleWidth, scaleHeight, 1.3)
-  size = Math.floor(size * scale / fontScale)
-  // console.log(size)
-  return size
+  const { dpScale } = getDisplayScaleMetrics()
+  return Math.floor(size * dpScale)
 }
+
 export function setSpText(size: number) {
-  return getTextSize(size) * global.lx.fontSize
+  const { userFontSize } = getDisplayScaleMetrics()
+  return getTextSize(size) * userFontSize
 }
 
 /**
@@ -60,11 +65,8 @@ export function setSpText(size: number) {
  * @returns dp
  */
 export function scaleSizeH(size: number) {
-  // console.log(screenPxH / designHeight)
-  // let scaleHeight = size * Math.min(screenPxH / designHeight, 3.1)
-  let scaleHeight = size * scale
-  size = Math.floor(scaleHeight / pixelRatio)
-  return size * global.lx.fontSize
+  const { dpScale, userFontSize } = getDisplayScaleMetrics()
+  return Math.floor(size * dpScale) * userFontSize
 }
 
 /**
@@ -73,13 +75,9 @@ export function scaleSizeH(size: number) {
  * @returns dp
  */
 export function scaleSizeW(size: number) {
-  // console.log(screenPxW / designWidth)
-  // let scaleWidth = size * Math.min(screenPxW / designWidth, 3.1)
-  let scaleWidth = size * scale
-  size = Math.floor(scaleWidth / pixelRatio)
-  return size * global.lx.fontSize
+  const { dpScale, userFontSize } = getDisplayScaleMetrics()
+  return Math.floor(size * dpScale) * userFontSize
 }
-
 
 export const scaleSizeWR = (size: number) => {
   return size * 2 - scaleSizeW(size)
@@ -90,6 +88,6 @@ export const scaleSizeHR = (size: number) => {
 }
 
 export const scaleSizeAbsHR = (size: number) => {
-  let scaleHeight = size * scale
-  return size * 2 - Math.floor(scaleHeight / pixelRatio)
+  const { dpScale } = getDisplayScaleMetrics()
+  return size * 2 - Math.floor(size * dpScale)
 }

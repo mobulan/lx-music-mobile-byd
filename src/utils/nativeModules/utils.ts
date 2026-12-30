@@ -98,6 +98,25 @@ export const getWindowSize = async(): Promise<{ width: number, height: number }>
   return UtilsModule.getWindowSize()
 }
 
+export const getDisplaySize = async(): Promise<{
+  widthPx: number
+  heightPx: number
+  density: number
+  fontScale: number
+}> => {
+  if (typeof UtilsModule.getDisplaySize === 'function') {
+    return UtilsModule.getDisplaySize()
+  }
+  return { widthPx: 0, heightPx: 0, density: 0, fontScale: 1 }
+}
+
+export const writeFileAtomic = async(path: string, content: string): Promise<boolean> => {
+  if (typeof UtilsModule.writeFileAtomic === 'function') {
+    return UtilsModule.writeFileAtomic(path, content)
+  }
+  return false
+}
+
 export const onWindowSizeChange = (handler: (size: { width: number, height: number }) => void): () => void => {
   UtilsModule.listenWindowSizeChanged()
   // eslint-disable-next-line @typescript-eslint/no-unsafe-argument

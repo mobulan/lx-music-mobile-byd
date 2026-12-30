@@ -27,7 +27,7 @@ export default memo(({ compact = false }: { compact?: boolean }) => {
   const theme = useTheme()
   const { queue, currentIndex, sourceLabel } = usePlayQueue()
   const togglePlayMethod = useSettingValue('player.togglePlayMethod')
-  const [showPlayed, setShowPlayed] = useState(true)
+  const [showPlayed, setShowPlayed] = useState(false)
 
   const modeInfo = MODE_META[togglePlayMethod] ?? MODE_META.listLoop
 
@@ -363,7 +363,8 @@ const styles = createStyle({
     minWidth: 0,
   },
   indexBox: {
-    width: 28,
+    minWidth: 38,
+    paddingRight: 4,
     alignItems: 'center',
     justifyContent: 'center',
   },

@@ -4,7 +4,9 @@ import { useIsPlay } from '@/store/player/hook'
 import { useTheme } from '@/store/theme/hook'
 import { playNext, playPrev, togglePlay } from '@/core/player/player'
 import { openPlayQueueModal } from '@/plugins/playQueue'
+import { AppleQueueIcon } from '@/screens/PlayDetail/AppleMusic/AppleIcons'
 import { createStyle } from '@/utils/tools'
+import { scaleSizeW } from '@/utils/pixelRatio'
 import { useHorizontalMode } from '@/utils/hooks'
 
 const BTN_SIZE = 24
@@ -51,10 +53,11 @@ const TogglePlayBtn = () => {
 
 const QueueBtn = () => {
   const theme = useTheme()
+  const iconScale = Math.max(1, Math.min(1.5, scaleSizeW(20) / 20))
 
   return (
     <TouchableOpacity style={styles.cotrolBtn} activeOpacity={0.5} onPress={handleOpenQueue}>
-      <Icon name='menu' color={theme['c-button-font']} size={21} />
+      <AppleQueueIcon color={theme['c-button-font']} scale={iconScale} />
     </TouchableOpacity>
   )
 }
@@ -85,9 +88,5 @@ const styles = createStyle({
     height: 46,
     justifyContent: 'center',
     alignItems: 'center',
-
-    // backgroundColor: '#ccc',
-    shadowOpacity: 1,
-    textShadowRadius: 1,
   },
 })

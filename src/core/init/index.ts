@@ -63,6 +63,8 @@ export default async() => {
   setApiSource(setting['common.apiSource'])
   bootLog('Api inited.')
 
+  await dataInit(setting)
+  bootLog('Data inited.')
   registerPlaybackService()
   bootLog('Playback Service Registered.')
   await initPlayQueuePlugin()
@@ -71,8 +73,6 @@ export default async() => {
   initAudioGuard()
   applyEqualizerFromSetting(setting['player.equalizerEnabled'], setting['player.equalizerBands'])
   bootLog('Player inited.')
-  await dataInit(setting)
-  bootLog('Data inited.')
   await initCommonState(setting)
   bootLog('Common State inited.')
 

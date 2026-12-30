@@ -7,7 +7,7 @@ import PageContent from '@/components/PageContent'
 import StatusBar from '@/components/common/StatusBar'
 import type { PopupType } from '@/components/common/Popup'
 import { AppleMoreMenu } from './AppleMusic/AppleControls'
-import { setComponentId } from '@/core/common'
+import { removeComponentId, setComponentId } from '@/core/common'
 import { COMPONENT_IDS } from '@/config/constant'
 
 export default ({ componentId }: { componentId: string }) => {
@@ -16,6 +16,9 @@ export default ({ componentId }: { componentId: string }) => {
 
   useEffect(() => {
     setComponentId(COMPONENT_IDS.playDetail, componentId)
+    return () => {
+      removeComponentId(COMPONENT_IDS.playDetail)
+    }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 

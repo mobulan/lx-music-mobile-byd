@@ -1,10 +1,8 @@
 import { memo, useCallback, useEffect, useRef, useState } from 'react'
 import { AppState, type LayoutChangeEvent, StyleSheet, TouchableOpacity, View } from 'react-native'
 import { pop } from '@/navigation'
-import Image from '@/components/common/Image'
 import { Icon } from '@/components/common/Icon'
 import { QueuePanel } from '@/plugins/playQueue'
-import { usePlayerMusicInfo } from '@/store/player/hook'
 import { useStatusbarHeight } from '@/store/common/hook'
 import { useTheme } from '@/store/theme/hook'
 import commonState, { type InitState as CommonState } from '@/store/common/state'
@@ -12,6 +10,7 @@ import { NAV_SHEAR_NATIVE_IDS } from '@/config/constant'
 import { screenkeepAwake, screenUnkeepAwake } from '@/utils/nativeModules/utils'
 import AppleLyricView from '../AppleMusic/AppleLyricView'
 import {
+  AppleArtworkCard,
   AppleBottomToolbar,
   AppleProgressSection,
   AppleTrackMetaRow,
@@ -19,6 +18,8 @@ import {
 } from '../AppleMusic/AppleControls'
 
 type VerticalViewMode = 'cover' | 'lyrics' | 'queue'
+
+const HORIZONTAL_INSET = 22
 
 export default memo(({
   componentId: _componentId,
@@ -28,7 +29,6 @@ export default memo(({
   onOpenMore: () => void
 }) => {
   const theme = useTheme()
-  const musicInfo = usePlayerMusicInfo()
   const statusBarHeight = useStatusbarHeight()
 
   const [viewMode, setViewMode] = useState<VerticalViewMode>('cover')
@@ -96,19 +96,22 @@ export default memo(({
   }, [])
 
   const coverSize = artBoxSize.width > 0 && artBoxSize.height > 0
-    ? Math.min(420, Math.floor(Math.min(artBoxSize.width * 0.86, artBoxSize.height * 0.90)))
-    : 180
+    ? Math.min(380, Math.floor(Math.min(artBoxSize.width - HORIZONTAL_INSET * 2, artBoxSize.height - 20)))
+    : 0
 
   return (
     <View style={{ ...styles.root, paddingTop: statusBarHeight }}>
-      {/* Minimal Apple Music style dismiss grabber bar (no clutter competing with title) */}
+      {/* Minimal top bar (BYD split frame already renders its own system grabber pill above) */}
       <View style={styles.topBar} nativeID={NAV_SHEAR_NATIVE_IDS.playDetail_header}>
-        <TouchableOpacity style={styles.backBtn} activeOpacity={0.6} onPress={handleBack}>
-          <Icon name="chevron-left" size={18} color={theme['c-font-label']} />
+        <TouchableOpacity
+          style={styles.backBtn}
+          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+          activeOpacity={0.55}
+          onPress={handleBack}
+        >
+          <Icon name="chevron-left" rawSize={18} color={theme['c-font-label']} style={styles.backIcon} />
         </TouchableOpacity>
-        <TouchableOpacity style={styles.grabberHitArea} activeOpacity={0.7} onPress={handleBack}>
-          <View style={{ ...styles.grabberPill, backgroundColor: theme['c-border-background'] }} />
-        </TouchableOpacity>
+        <TouchableOpacity style={styles.grabberHitArea} activeOpacity={1} onPress={handleBack} />
         <View style={styles.topBarSpacer} />
       </View>
 
@@ -120,26 +123,19 @@ export default memo(({
               <View style={styles.artContainer} onLayout={handleArtBoxLayout}>
                 {coverSize >= 48
                   ? (
-                    <TouchableOpacity
-                      activeOpacity={0.92}
+                    <AppleArtworkCard
+                      size={coverSize}
+                      nativeID={NAV_SHEAR_NATIVE_IDS.playDetail_pic}
                       onPress={handleToggleLyrics}
-                      style={{
-                        ...styles.artCard,
-                        width: coverSize,
-                        height: coverSize,
-                        backgroundColor: theme['c-button-background'],
-                      }}
-                    >
-                      <Image
-                        url={musicInfo.pic}
-                        nativeID={NAV_SHEAR_NATIVE_IDS.playDetail_pic}
-                        style={{ width: coverSize, height: coverSize, borderRadius: 14 }}
-                      />
-                    </TouchableOpacity>
+                    />
                     )
                   : null}
               </View>
-              <AppleTrackMetaRow variant="large" onPressMore={onOpenMore} />
+              <AppleTrackMetaRow
+                variant="large"
+                horizontalInset={HORIZONTAL_INSET}
+                onPressMore={onOpenMore}
+              />
             </View>
             )
           : null}
@@ -149,6 +145,7 @@ export default memo(({
             <View style={styles.subView}>
               <AppleTrackMetaRow
                 variant="mini"
+                horizontalInset={20}
                 onPressThumb={handleReturnCover}
                 onPressMore={onOpenMore}
               />
@@ -162,6 +159,7 @@ export default memo(({
             <View style={styles.subView}>
               <AppleTrackMetaRow
                 variant="mini"
+                horizontalInset={20}
                 onPressThumb={handleReturnCover}
                 onPressMore={onOpenMore}
               />
@@ -175,11 +173,12 @@ export default memo(({
 
       {/* Pixel-locked Apple Music bottom control dock across all 3 views */}
       <View style={styles.bottomDock} nativeID={NAV_SHEAR_NATIVE_IDS.playDetail_player}>
-        <AppleProgressSection />
-        <AppleTransportRow compact />
+        <AppleProgressSection horizontalInset={HORIZONTAL_INSET} />
+        <AppleTransportRow compact horizontalInset={HORIZONTAL_INSET} />
         <AppleBottomToolbar
           lyricsActive={viewMode === 'lyrics'}
           queueActive={viewMode === 'queue'}
+          horizontalInset={HORIZONTAL_INSET + 4}
           onToggleLyrics={handleToggleLyrics}
           onToggleQueue={handleToggleQueue}
         />
@@ -194,29 +193,24 @@ const styles = StyleSheet.create({
     flexDirection: 'column',
   },
   topBar: {
-    height: 30,
+    height: 28,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 8,
+    paddingHorizontal: 14,
   },
   backBtn: {
     width: 34,
-    height: 30,
+    height: 28,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  backIcon: {
+    opacity: 0.68,
   },
   grabberHitArea: {
     flex: 1,
-    height: 30,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  grabberPill: {
-    width: 38,
-    height: 4,
-    borderRadius: 2,
-    opacity: 0.75,
+    height: 28,
   },
   topBarSpacer: {
     width: 34,
@@ -236,13 +230,7 @@ const styles = StyleSheet.create({
     minHeight: 0,
     alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: 14,
-    paddingVertical: 4,
-  },
-  artCard: {
-    borderRadius: 14,
-    overflow: 'hidden',
-    elevation: 5,
+    paddingVertical: 6,
   },
   subView: {
     flex: 1,
@@ -257,6 +245,6 @@ const styles = StyleSheet.create({
     flexGrow: 0,
     flexShrink: 0,
     width: '100%',
-    paddingTop: 0,
+    paddingTop: 2,
   },
 })

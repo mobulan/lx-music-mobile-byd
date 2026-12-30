@@ -27,7 +27,7 @@ import { filterList } from './utils'
 import BackgroundTimer from 'react-native-background-timer'
 import { checkIgnoringBatteryOptimization, checkNotificationPermission, debounceBackgroundTimer } from '@/utils/tools'
 import { LIST_IDS } from '@/config/constant'
-import { addListMusics, removeListMusics } from '@/core/list'
+import { addListMusics, getListMusics, removeListMusics } from '@/core/list'
 import { addDislikeInfo } from '@/core/dislikeList'
 
 // import { checkMusicFileAvailable } from '@renderer/utils/music'
@@ -265,8 +265,31 @@ const handlePlay = async() => {
 
 const playFromQueueItem = async(item: QueueItem) => {
   setPlayListId(item.listId)
-  const inSourceList = getList(item.listId).some(m => m.id === item.musicInfo.id)
+  const sourceList = await getListMusics(item.listId).catch(() => getList(item.listId))
+  const inSourceList = sourceList.some(m => m.id === item.musicInfo.id)
   const isTemp = item.isUpNext || !inSourceList
+  setPlayMusicInfo(item.listId, item.musicInfo, isTemp)
+  await handlePlay()
+}
+
+export const restoreFromQueueItem = async(
+  item: QueueItem,
+  savedPlayInfo: LX.Player.SavedPlayInfo | null,
+) => {
+  setPlayListId(item.listId)
+  const sourceList = await getListMusics(item.listId).catch(() => getList(item.listId))
+  const idx = sourceList.findIndex(m => m.id === item.musicInfo.id)
+  const isTemp = item.isUpNext || idx < 0
+  const matchedSaved = savedPlayInfo &&
+    savedPlayInfo.listId === item.listId &&
+    idx >= 0 &&
+    savedPlayInfo.index === idx
+  global.lx.restorePlayInfo = {
+    listId: item.listId,
+    index: idx >= 0 ? idx : 0,
+    time: matchedSaved ? savedPlayInfo.time : 0,
+    maxTime: matchedSaved ? savedPlayInfo.maxTime : 0,
+  }
   setPlayMusicInfo(item.listId, item.musicInfo, isTemp)
   await handlePlay()
 }

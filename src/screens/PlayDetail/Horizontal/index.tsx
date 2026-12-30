@@ -1,17 +1,17 @@
 import { memo, useCallback, useEffect, useState } from 'react'
 import { AppState, type LayoutChangeEvent, StyleSheet, TouchableOpacity, View } from 'react-native'
 import { pop } from '@/navigation'
-import Image from '@/components/common/Image'
 import { Icon } from '@/components/common/Icon'
 import { QueuePanel } from '@/plugins/playQueue'
 import { NAV_SHEAR_NATIVE_IDS } from '@/config/constant'
 import commonState, { type InitState as CommonState } from '@/store/common/state'
-import { usePlayerMusicInfo } from '@/store/player/hook'
 import { useStatusbarHeight } from '@/store/common/hook'
 import { useTheme } from '@/store/theme/hook'
+import { useWindowSize } from '@/utils/hooks'
 import { screenkeepAwake, screenUnkeepAwake } from '@/utils/nativeModules/utils'
 import AppleLyricView from '../AppleMusic/AppleLyricView'
 import {
+  AppleArtworkCard,
   AppleBottomToolbar,
   AppleProgressSection,
   AppleTrackMetaRow,
@@ -19,6 +19,8 @@ import {
 } from '../AppleMusic/AppleControls'
 
 type RightPaneMode = 'lyrics' | 'queue'
+
+const HORIZONTAL_INSET = 26
 
 export default memo(({
   componentId: _componentId,
@@ -28,8 +30,8 @@ export default memo(({
   onOpenMore: () => void
 }) => {
   const theme = useTheme()
-  const musicInfo = usePlayerMusicInfo()
   const statusBarHeight = useStatusbarHeight()
+  const windowSize = useWindowSize()
 
   const [rightPane, setRightPane] = useState<RightPaneMode>('lyrics')
   const [artBoxSize, setArtBoxSize] = useState({ width: 0, height: 0 })
@@ -83,57 +85,62 @@ export default memo(({
   }, [])
 
   const coverSize = artBoxSize.width > 0 && artBoxSize.height > 0
-    ? Math.min(440, Math.floor(Math.min(artBoxSize.width * 0.84, artBoxSize.height * 0.90)))
-    : 190
+    ? Math.min(360, Math.floor(Math.min(artBoxSize.width - HORIZONTAL_INSET * 2, artBoxSize.height - 20)))
+    : 0
 
   return (
     <View style={{ ...styles.container, paddingTop: statusBarHeight }}>
       {/* Left Pane (44%): Apple Music iPad / macOS artwork + bold metadata + transport */}
       <View style={styles.leftPane}>
         <View style={styles.leftTopBar} nativeID={NAV_SHEAR_NATIVE_IDS.playDetail_header}>
-          <TouchableOpacity style={styles.backBtn} activeOpacity={0.6} onPress={handleBack}>
-            <Icon name="chevron-left" size={20} color={theme['c-font-label']} />
+          <TouchableOpacity
+            style={styles.backBtn}
+            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+            activeOpacity={0.55}
+            onPress={handleBack}
+          >
+            <Icon name="chevron-left" rawSize={20} color={theme['c-font-label']} style={styles.backIcon} />
           </TouchableOpacity>
         </View>
 
-        <View style={styles.artContainer} onLayout={handleArtBoxLayout}>
-          {coverSize >= 48
-            ? (
-              <View
-                style={{
-                  ...styles.artCard,
-                  width: coverSize,
-                  height: coverSize,
-                  backgroundColor: theme['c-button-background'],
-                }}
-              >
-                <Image
-                  url={musicInfo.pic}
+        <View style={styles.leftInner}>
+          <View style={styles.artContainer} onLayout={handleArtBoxLayout}>
+            {coverSize >= 48
+              ? (
+                <AppleArtworkCard
+                  size={coverSize}
                   nativeID={NAV_SHEAR_NATIVE_IDS.playDetail_pic}
-                  style={{ width: coverSize, height: coverSize, borderRadius: 14 }}
                 />
-              </View>
-              )
-            : null}
-        </View>
+                )
+              : null}
+          </View>
 
-        <View style={styles.leftControls} nativeID={NAV_SHEAR_NATIVE_IDS.playDetail_player}>
-          <AppleTrackMetaRow variant="large" onPressMore={onOpenMore} />
-          <AppleProgressSection />
-          <AppleTransportRow />
-          <AppleBottomToolbar
-            lyricsActive={rightPane === 'lyrics'}
-            queueActive={rightPane === 'queue'}
-            onToggleLyrics={handleToggleLyrics}
-            onToggleQueue={handleToggleQueue}
-          />
+          <View style={styles.leftControls} nativeID={NAV_SHEAR_NATIVE_IDS.playDetail_player}>
+            <AppleTrackMetaRow
+              variant="large"
+              horizontalInset={HORIZONTAL_INSET}
+              onPressMore={onOpenMore}
+            />
+            <AppleProgressSection horizontalInset={HORIZONTAL_INSET} />
+            <AppleTransportRow horizontalInset={HORIZONTAL_INSET} />
+            <AppleBottomToolbar
+              lyricsActive={rightPane === 'lyrics'}
+              queueActive={rightPane === 'queue'}
+              horizontalInset={HORIZONTAL_INSET + 6}
+              onToggleLyrics={handleToggleLyrics}
+              onToggleQueue={handleToggleQueue}
+            />
+          </View>
         </View>
       </View>
 
+      {/* Subtle inset vertical divider (never a stark harsh box border) */}
+      <View style={[styles.subtleDivider, { backgroundColor: theme['c-font'] }]} />
+
       {/* Right Pane (56%): Apple Music bold left-aligned Lyrics OR Queue/History/Smart Lists */}
-      <View style={{ ...styles.rightPane, borderLeftColor: theme['c-border-background'] }}>
+      <View style={styles.rightPane}>
         {rightPane === 'queue'
-          ? <QueuePanel initialTab="queue" onClose={() => { setRightPane('lyrics') }} />
+          ? <QueuePanel initialTab="queue" compact={windowSize.width < 960} onClose={() => { setRightPane('lyrics') }} />
           : <AppleLyricView />}
       </View>
     </View>
@@ -148,42 +155,49 @@ const styles = StyleSheet.create({
   leftPane: {
     width: '44%',
     flexDirection: 'column',
-    justifyContent: 'space-between',
-    paddingBottom: 4,
+    paddingBottom: 6,
   },
   leftTopBar: {
-    height: 32,
+    height: 36,
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: 10,
+    paddingHorizontal: 14,
   },
   backBtn: {
     width: 36,
-    height: 32,
+    height: 34,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  backIcon: {
+    opacity: 0.68,
+  },
+  leftInner: {
+    flex: 1,
+    minHeight: 0,
+    width: '100%',
+    maxWidth: 420,
+    alignSelf: 'center',
+    justifyContent: 'space-between',
   },
   artContainer: {
     flex: 1,
     minHeight: 0,
     alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: 16,
-    paddingVertical: 4,
-  },
-  artCard: {
-    borderRadius: 14,
-    overflow: 'hidden',
-    elevation: 6,
+    paddingVertical: 6,
   },
   leftControls: {
     flexGrow: 0,
     flexShrink: 0,
   },
+  subtleDivider: {
+    width: StyleSheet.hairlineWidth,
+    marginVertical: 28,
+    opacity: 0.1,
+  },
   rightPane: {
-    width: '56%',
-    flexGrow: 0,
-    flexShrink: 0,
-    borderLeftWidth: 0.5,
+    flex: 1,
+    minWidth: 0,
   },
 })

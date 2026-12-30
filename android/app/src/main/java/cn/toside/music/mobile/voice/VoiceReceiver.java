@@ -164,11 +164,12 @@ public class VoiceReceiver extends BroadcastReceiver {
       return;
     }
     if (combined.contains("uncollect") || combined.contains("cancelcollect") || combined.contains("cancel collect")
-      || combined.contains("unfavorite") || combined.contains("unlike") || combined.contains("取消收藏")) {
+      || combined.contains("unfavorite") || combined.contains("unlike") || combined.contains("dislike")
+      || combined.contains("取消收藏") || combined.contains("不喜欢")) {
       dispatch(context, TYPE_PLAYER, null, null, "MEDIA_UNCOLLECT");
       return;
     }
-    if (combined.contains("collect") || combined.contains("favorite") || combined.contains("like") || combined.contains("收藏")) {
+    if (combined.contains("collect") || combined.contains("favorite") || combined.matches(".*\\blike\\b.*") || combined.contains("收藏")) {
       if (combined.contains("play") || combined.contains("open")) {
         dispatch(context, TYPE_PLAY_FAVORITE, null, null, null);
       } else {
@@ -355,7 +356,6 @@ public class VoiceReceiver extends BroadcastReceiver {
     if (action == null) return;
 
     if (ACTION_BYD_MEDIA_REGISTER.equals(action) || ACTION_BYD_CONTROLLER_REG.equals(action)) {
-      VoiceRegistrar.register(context);
       return;
     }
     if (ACTION_BYD_COMMON_OPERATION.equals(action)) {
@@ -391,14 +391,14 @@ public class VoiceReceiver extends BroadcastReceiver {
       }
       if (mode != null) {
         String low = mode.toLowerCase();
-        if (low.equals("0") || low.contains("loop") || low.contains("循环")) {
-          dispatch(context, TYPE_PLAYER, null, null, "MODE_LOOP");
-        } else if (low.equals("1") || low.contains("single") || low.contains("单曲")) {
+        if (low.equals("1") || low.contains("single") || low.contains("repeat one") || low.contains("单曲")) {
           dispatch(context, TYPE_PLAYER, null, null, "MODE_SINGLE");
         } else if (low.equals("2") || low.contains("random") || low.contains("shuffle") || low.contains("随机")) {
           dispatch(context, TYPE_PLAYER, null, null, "MODE_RANDOM");
         } else if (low.equals("3") || low.contains("order") || low.contains("顺序")) {
           dispatch(context, TYPE_PLAYER, null, null, "MODE_ORDER");
+        } else if (low.equals("0") || low.contains("loop") || low.contains("循环")) {
+          dispatch(context, TYPE_PLAYER, null, null, "MODE_LOOP");
         }
       }
       return;

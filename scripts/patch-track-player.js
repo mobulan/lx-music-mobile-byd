@@ -281,6 +281,13 @@ public class DspEqualizerProcessor extends BaseAudioProcessor {
         int remaining = inputBuffer.remaining();
         int bytesPerFrame = fmt.bytesPerFrame;
         int channels = fmt.channelCount;
+        if (bytesPerFrame <= 0 || channels <= 0) {
+            ByteBuffer out = replaceOutputBuffer(remaining);
+            out.order(ByteOrder.LITTLE_ENDIAN);
+            out.put(inputBuffer);
+            out.flip();
+            return;
+        }
         int frameCount = remaining / bytesPerFrame;
 
         ConfigSnapshot cfg = sharedConfig;
@@ -508,15 +515,34 @@ if (!modSrc.includes('startForegroundService')) {
 }
 
 // 7. Patch MusicService.java to avoid recreating MusicManager on repeated onStartCommand calls
+//    and ensure startForeground is satisfied on API 26+ when started via startForegroundService
 const musicServicePath = path.join(baseJava, 'service', 'MusicService.java')
 let svcSrc = fs.readFileSync(musicServicePath, 'utf8')
+let svcChanged = false
 if (svcSrc.includes('manager = new MusicManager(this);') && !svcSrc.includes('if (manager == null)')) {
   svcSrc = svcSrc.replace(
     '        manager = new MusicManager(this);\n        handler = new Handler();',
     '        if (manager == null) {\n            manager = new MusicManager(this);\n        }\n        if (handler == null) {\n            handler = new Handler();\n        }',
   )
+  svcChanged = true
+}
+if (!svcSrc.includes('// [BYD] ensure foreground onStartCommand v2')) {
+  if (svcSrc.includes('// [BYD] ensure foreground onStartCommand\n')) {
+    svcSrc = svcSrc.replace(
+      /        \/\/ \[BYD\] ensure foreground onStartCommand[\s\S]*?super\.onStartCommand\(intent, flags, startId\);/,
+      '        // [BYD] ensure foreground onStartCommand v2\n        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O && (manager == null || manager.getMetadata() == null || !manager.getMetadata().getSession().isActive())) {\n            String channel = Utils.getNotificationChannel(this);\n            startForeground(1, new NotificationCompat.Builder(this, channel).build());\n        }\n        super.onStartCommand(intent, flags, startId);',
+    )
+  } else {
+    svcSrc = svcSrc.replace(
+      '        super.onStartCommand(intent, flags, startId);',
+      '        // [BYD] ensure foreground onStartCommand v2\n        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O && (manager == null || manager.getMetadata() == null || !manager.getMetadata().getSession().isActive())) {\n            String channel = Utils.getNotificationChannel(this);\n            startForeground(1, new NotificationCompat.Builder(this, channel).build());\n        }\n        super.onStartCommand(intent, flags, startId);',
+    )
+  }
+  svcChanged = true
+}
+if (svcChanged) {
   fs.writeFileSync(musicServicePath, svcSrc, 'utf8')
-  console.log('[patch-track-player] Patched MusicService.java (idempotent manager init)')
+  console.log('[patch-track-player] Patched MusicService.java (idempotent manager + foreground safety)')
 }
 
 console.log('[patch-track-player] Done.')

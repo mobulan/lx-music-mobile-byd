@@ -13,6 +13,7 @@ import { useSettingValue } from '@/store/setting/hook'
 import Text from '@/components/common/Text'
 import playerState from '@/store/player/state'
 import { setSpText } from '@/utils/pixelRatio'
+import { AppleLyricsIcon } from './AppleIcons'
 
 type FlatListType = FlatListProps<Line>
 type LyricAlign = 'left' | 'center' | 'right'
@@ -38,8 +39,7 @@ const AppleLyricLine = memo(({
   onSeek,
 }: LineRowProps) => {
   const theme = useTheme()
-  const activeColor = theme['c-font']
-  const inactiveColor = theme['c-font-label']
+  const baseColor = theme['c-font']
   const subSize = Math.max(12, Math.round(fontSize * 0.72))
   const mainLineHeight = Math.round(setSpText(fontSize) * 1.42)
   const subLineHeight = Math.round(setSpText(subSize) * 1.35)
@@ -49,17 +49,18 @@ const AppleLyricLine = memo(({
       activeOpacity={0.65}
       onPress={() => { onSeek(line.time / 1000) }}
       style={{
-        paddingVertical: compact ? 7 : 10,
-        opacity: isActive ? 1 : (isPast ? 0.36 : 0.48),
+        paddingVertical: compact ? 8 : 11,
+        opacity: isActive ? 1 : (isPast ? 0.36 : 0.56),
       }}
     >
       <Text
         size={fontSize}
-        color={isActive ? activeColor : inactiveColor}
+        color={baseColor}
         style={{
           fontWeight: isActive ? '700' : '600',
           lineHeight: mainLineHeight,
           textAlign: align,
+          letterSpacing: isActive ? -0.2 : 0,
         }}
         textBreakStrategy="simple"
       >
@@ -69,10 +70,10 @@ const AppleLyricLine = memo(({
         <Text
           key={idx}
           size={subSize}
-          color={isActive ? theme['c-primary'] : inactiveColor}
+          color={isActive ? theme['c-primary'] : baseColor}
           style={{
-            marginTop: 4,
-            fontWeight: isActive ? '600' : '400',
+            marginTop: 5,
+            fontWeight: isActive ? '600' : '500',
             lineHeight: subLineHeight,
             textAlign: align,
           }}
@@ -125,10 +126,10 @@ export default memo(({ compact = false }: { compact?: boolean }) => {
 
   const handleLayout = useCallback((e: LayoutChangeEvent) => {
     const h = Math.round(e.nativeEvent.layout.height)
-    if (h > 40 && Math.abs(h - viewportHeight) > 8) {
-      setViewportHeight(h)
+    if (h > 40) {
+      setViewportHeight(prev => (Math.abs(h - prev) > 8 ? h : prev))
     }
-  }, [viewportHeight])
+  }, [])
 
   const scrollToLine = useCallback((targetIndex: number, animated = true) => {
     if (!flatListRef.current || targetIndex < 0 || targetIndex >= lyricLenRef.current) return
@@ -205,7 +206,7 @@ export default memo(({ compact = false }: { compact?: boolean }) => {
   }, [])
 
   const handleScrollToIndexFailed: NonNullable<FlatListType['onScrollToIndexFailed']> = useCallback((info) => {
-    const fallbackOffset = Math.max(0, info.averageItemLength * info.index)
+    const fallbackOffset = Math.max(0, spacerHeight + info.averageItemLength * info.index - viewportHeight * 0.32)
     flatListRef.current?.scrollToOffset({ offset: fallbackOffset, animated: false })
     if (retryCountRef.current >= 2) return
     retryCountRef.current += 1
@@ -214,7 +215,7 @@ export default memo(({ compact = false }: { compact?: boolean }) => {
       retryTimerRef.current = null
       scrollToLine(info.index, true)
     }, 100)
-  }, [scrollToLine])
+  }, [scrollToLine, spacerHeight, viewportHeight])
 
   const renderItem: NonNullable<FlatListType['renderItem']> = useCallback(({ item, index }) => (
     <AppleLyricLine
@@ -236,7 +237,13 @@ export default memo(({ compact = false }: { compact?: boolean }) => {
       {lyricLines.length === 0
         ? (
           <View style={styles.emptyBox}>
-            <Text size={compact ? 16 : 18} color={theme['c-font-label']} style={styles.emptyText}>
+            <View style={styles.emptyIconWrap}>
+              <AppleLyricsIcon
+                color={theme['c-font-label']}
+                cutoutColor={theme['c-content-background']}
+              />
+            </View>
+            <Text size={compact ? 15 : 17} color={theme['c-font-label']} style={styles.emptyText}>
               暂无歌词
             </Text>
           </View>
@@ -247,14 +254,16 @@ export default memo(({ compact = false }: { compact?: boolean }) => {
             data={lyricLines}
             keyExtractor={(item, idx) => `${idx}_${item.time}`}
             renderItem={renderItem}
-            contentContainerStyle={{ paddingHorizontal: compact ? 16 : 26 }}
+            contentContainerStyle={{ paddingHorizontal: compact ? 22 : 36 }}
             showsVerticalScrollIndicator={false}
             ListHeaderComponent={spacer}
             ListFooterComponent={spacer}
             onScrollBeginDrag={handleScrollBeginDrag}
             onScrollEndDrag={handleScrollEndDrag}
+            onMomentumScrollBegin={handleScrollBeginDrag}
+            onMomentumScrollEnd={handleScrollEndDrag}
             onScrollToIndexFailed={handleScrollToIndexFailed}
-            fadingEdgeLength={56}
+            fadingEdgeLength={64}
             initialNumToRender={16}
             maxToRenderPerBatch={16}
             windowSize={7}
@@ -275,8 +284,15 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     padding: 24,
+    gap: 10,
+  },
+  emptyIconWrap: {
+    opacity: 0.35,
+    transform: [{ scale: 1.35 }],
+    marginBottom: 4,
   },
   emptyText: {
     fontWeight: '600',
+    opacity: 0.55,
   },
 })

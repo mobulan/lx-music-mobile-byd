@@ -16,6 +16,7 @@ import { getSelectedManagedFolder, saveFontSize, saveViewPrevState, setSelectedM
 import { showPactModal as handleShowPactModal } from '@/navigation'
 import { hideDesktopLyricView } from '@/utils/nativeModules/lyricDesktop'
 import { getPersistedUriList, selectManagedFolder } from '@/utils/fs'
+import { playQueueEngine } from '@/plugins/playQueue'
 
 
 const throttleSaveSetting = throttle(() => {
@@ -55,6 +56,7 @@ export const exitApp = (reason: string) => {
   if (isDestroying) return
   isDestroying = true
   void Promise.all([
+    playQueueEngine.flushPendingPersistAsync(),
     hideDesktopLyric(),
     destroyPlayer(),
     hideDesktopLyricView(),

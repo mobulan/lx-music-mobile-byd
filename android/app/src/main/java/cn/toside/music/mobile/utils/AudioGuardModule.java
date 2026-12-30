@@ -1,6 +1,9 @@
 package cn.toside.music.mobile.utils;
 
+import android.content.BroadcastReceiver;
 import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
 import android.media.AudioManager;
 import android.os.Build;
 import android.os.Handler;
@@ -29,6 +32,7 @@ public class AudioGuardModule extends ReactContextBaseJavaModule {
   private final AudioManager audioManager;
   private final Handler handler = new Handler(Looper.getMainLooper());
   private Object modeListener;
+  private BroadcastReceiver scoReceiver;
   private volatile boolean active = false;
   private volatile boolean wasInCall = false;
   private final Runnable resumeRunnable = () -> {
@@ -68,42 +72,73 @@ public class AudioGuardModule extends ReactContextBaseJavaModule {
     }
   }
 
+  private void handleCallStateChanged(boolean inCall) {
+    if (!active) return;
+    if (inCall && !wasInCall) {
+      wasInCall = true;
+      handler.removeCallbacks(resumeRunnable);
+      emit("pause", "call");
+    } else if (!inCall && wasInCall) {
+      wasInCall = false;
+      handler.removeCallbacks(resumeRunnable);
+      handler.postDelayed(resumeRunnable, 800L);
+    }
+  }
+
   private void registerModeListener() {
-    if (audioManager == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.S || modeListener != null) {
+    if (audioManager == null) return;
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+      if (modeListener != null) return;
+      try {
+        AudioManager.OnModeChangedListener listener = mode -> {
+          Log.d(TAG, "audio mode changed: " + mode);
+          handleCallStateChanged(isCallMode(mode));
+        };
+        audioManager.addOnModeChangedListener(ContextCompat.getMainExecutor(reactContext), listener);
+        modeListener = listener;
+      } catch (Exception e) {
+        Log.w(TAG, "addOnModeChangedListener failed", e);
+      }
       return;
     }
+    // Android 9-11 (DiLink 3.0/4.0) non-intrusive Bluetooth SCO fallback
+    if (scoReceiver != null) return;
     try {
-      AudioManager.OnModeChangedListener listener = mode -> {
-        Log.d(TAG, "audio mode changed: " + mode);
-        if (!active) return;
-        boolean inCall = isCallMode(mode);
-        if (inCall && !wasInCall) {
-          wasInCall = true;
-          handler.removeCallbacks(resumeRunnable);
-          emit("pause", "call");
-        } else if (!inCall && wasInCall) {
-          wasInCall = false;
-          handler.removeCallbacks(resumeRunnable);
-          handler.postDelayed(resumeRunnable, 800L);
+      scoReceiver = new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context context, Intent intent) {
+          if (!active || intent == null) return;
+          int scoState = intent.getIntExtra(AudioManager.EXTRA_SCO_AUDIO_STATE, AudioManager.SCO_AUDIO_STATE_DISCONNECTED);
+          boolean inCall = scoState == AudioManager.SCO_AUDIO_STATE_CONNECTED
+            || (audioManager != null && isCallMode(audioManager.getMode()));
+          handleCallStateChanged(inCall);
         }
       };
-      audioManager.addOnModeChangedListener(ContextCompat.getMainExecutor(reactContext), listener);
-      modeListener = listener;
+      IntentFilter filter = new IntentFilter(AudioManager.ACTION_SCO_AUDIO_STATE_UPDATED);
+      reactContext.registerReceiver(scoReceiver, filter);
     } catch (Exception e) {
-      Log.w(TAG, "addOnModeChangedListener failed", e);
+      Log.w(TAG, "registerReceiver SCO fallback failed", e);
+      scoReceiver = null;
     }
   }
 
   private void unregisterModeListener() {
-    if (audioManager == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.S || modeListener == null) {
-      return;
+    if (audioManager != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && modeListener != null) {
+      try {
+        audioManager.removeOnModeChangedListener((AudioManager.OnModeChangedListener) modeListener);
+      } catch (Exception e) {
+        Log.w(TAG, "removeOnModeChangedListener failed", e);
+      } finally {
+        modeListener = null;
+      }
     }
-    try {
-      audioManager.removeOnModeChangedListener((AudioManager.OnModeChangedListener) modeListener);
-    } catch (Exception e) {
-      Log.w(TAG, "removeOnModeChangedListener failed", e);
-    } finally {
-      modeListener = null;
+    if (scoReceiver != null) {
+      try {
+        reactContext.unregisterReceiver(scoReceiver);
+      } catch (Exception ignored) {
+      } finally {
+        scoReceiver = null;
+      }
     }
   }
 

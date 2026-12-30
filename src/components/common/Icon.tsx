@@ -33,7 +33,7 @@ interface IconProps extends Omit<ComponentProps<IconType>, 'style'> {
   rawSize?: number
 }
 
-export const Icon = memo(({ size = 15, rawSize, color, style, ...props }: IconProps) => {
+export const Icon = memo(({ size = 15, rawSize, color, style, allowFontScaling = false, ...props }: IconProps) => {
   const theme = useTheme()
   const textShadow = useTextShadow()
   const newStyle = textShadow ? StyleSheet.compose({
@@ -43,6 +43,7 @@ export const Icon = memo(({ size = 15, rawSize, color, style, ...props }: IconPr
   }, style) : style
   return (
     <IcoMoon
+      allowFontScaling={allowFontScaling}
       size={rawSize ?? scaleSizeW(size)}
       color={color ?? theme['c-font']}
       // @ts-expect-error

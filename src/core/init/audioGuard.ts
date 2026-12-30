@@ -10,6 +10,7 @@ import {
 
 let isInited = false
 let pausedByCall = false
+let wasPlaying = false
 let lastPlayingAt = 0
 
 const isEnabled = () => Boolean(settingState.setting['player.isEnableAudioGuard'])
@@ -33,15 +34,20 @@ export const initAudioGuard = () => {
 
   const onPlay = () => {
     pausedByCall = false
+    wasPlaying = true
     lastPlayingAt = Date.now()
   }
 
   const onPause = () => {
-    if (playerState.isPlay) lastPlayingAt = Date.now()
+    if (wasPlaying || playerState.isPlay) {
+      lastPlayingAt = Date.now()
+      wasPlaying = false
+    }
   }
 
   const onStop = () => {
     pausedByCall = false
+    wasPlaying = false
     lastPlayingAt = 0
   }
 

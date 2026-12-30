@@ -1,11 +1,21 @@
 import { getPlayInfo } from '@/utils/data'
 import { getListMusics } from '@/core/list'
-import { playList, play } from '@/core/player/player'
+import { playList, play, restoreFromQueueItem } from '@/core/player/player'
+import { playQueueEngine } from '@/plugins/playQueue'
 
 
 export default async(setting: LX.AppSetting) => {
   const info = await getPlayInfo()
   global.lx.restorePlayInfo = null
+
+  // 优先恢复无上限持久化队列的当前曲目，防止旧 playInfo 劫持或覆写 3000+ 首预规划队列
+  const restoredItem = playQueueEngine.getCurrentItem()
+  if (restoredItem) {
+    await restoreFromQueueItem(restoredItem, info)
+    if (setting['player.startupAutoPlay']) setTimeout(play)
+    return
+  }
+
   if (!info?.listId || info.index < 0) return
 
   const list = await getListMusics(info.listId)
