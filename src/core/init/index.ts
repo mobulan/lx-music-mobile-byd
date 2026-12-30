@@ -11,6 +11,7 @@ import { initDeeplink } from './deeplink'
 import { initVoiceCommand } from './voice'
 import { initAudioGuard } from './audioGuard'
 import { initPlayQueuePlugin } from '@/plugins/playQueue'
+import { initLoudnessPlugin } from '@/plugins/loudness'
 import { initSourceSpeedtest, scheduleStartupSpeedtest } from '@/core/sourceSpeedtest'
 import { applyEqualizerFromSetting } from '@/core/eq'
 import { setApiSource } from '@/core/apiSource'
@@ -69,6 +70,7 @@ export default async() => {
   bootLog('Playback Service Registered.')
   await initPlayQueuePlugin()
   bootLog('Play Queue Plugin inited.')
+  await initLoudnessPlugin()
   await initPlayer(setting)
   initAudioGuard()
   applyEqualizerFromSetting(setting['player.equalizerEnabled'], setting['player.equalizerBands'])

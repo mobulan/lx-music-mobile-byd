@@ -1,13 +1,22 @@
 import { memo, useCallback, useEffect, useRef, useState } from 'react'
-import { AppState, type LayoutChangeEvent, StyleSheet, TouchableOpacity, View } from 'react-native'
+import {
+  Animated,
+  AppState,
+  Easing,
+  type LayoutChangeEvent,
+  Pressable,
+  StyleSheet,
+  TouchableOpacity,
+  View,
+} from 'react-native'
 import { pop } from '@/navigation'
-import { Icon } from '@/components/common/Icon'
+import { AppleIcon } from '@/components/common/AppleIcon'
 import { QueuePanel } from '@/plugins/playQueue'
 import { useStatusbarHeight } from '@/store/common/hook'
-import { useTheme } from '@/store/theme/hook'
 import commonState, { type InitState as CommonState } from '@/store/common/state'
 import { NAV_SHEAR_NATIVE_IDS } from '@/config/constant'
 import { screenkeepAwake, screenUnkeepAwake } from '@/utils/nativeModules/utils'
+import { useApplePalette } from '../AppleMusic/AmbientBackdrop'
 import AppleLyricView from '../AppleMusic/AppleLyricView'
 import {
   AppleArtworkCard,
@@ -15,34 +24,157 @@ import {
   AppleProgressSection,
   AppleTrackMetaRow,
   AppleTransportRow,
+  type MoreMenuAnchor,
 } from '../AppleMusic/AppleControls'
 
 type VerticalViewMode = 'cover' | 'lyrics' | 'queue'
 
 const HORIZONTAL_INSET = 22
+const LYRIC_DOCK_IDLE_MS = 4000
 
 export default memo(({
   componentId: _componentId,
   onOpenMore,
+  moreMenuOpen = false,
 }: {
   componentId: string
-  onOpenMore: () => void
+  onOpenMore: (anchor?: MoreMenuAnchor) => void
+  moreMenuOpen?: boolean
 }) => {
-  const theme = useTheme()
+  const palette = useApplePalette()
   const statusBarHeight = useStatusbarHeight()
 
   const [viewMode, setViewMode] = useState<VerticalViewMode>('cover')
   const [artBoxSize, setArtBoxSize] = useState({ width: 0, height: 0 })
+  const [dockHeight, setDockHeight] = useState(140)
+  const [dockHidden, setDockHidden] = useState(false)
+
   const isLyricsRef = useRef(false)
+  const dockHiddenRef = useRef(false)
+  const dockHeightRef = useRef(140)
+  const isScrubbingRef = useRef(false)
+  const moreMenuOpenRef = useRef(moreMenuOpen)
+  moreMenuOpenRef.current = moreMenuOpen
+  const idleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  const dockTranslateY = useRef(new Animated.Value(0)).current
+  const dockOpacity = useRef(new Animated.Value(1)).current
+  const modeFade = useRef(new Animated.Value(1)).current
+
+  const clearIdleTimer = useCallback(() => {
+    if (idleTimerRef.current) {
+      clearTimeout(idleTimerRef.current)
+      idleTimerRef.current = null
+    }
+  }, [])
+
+  const hideDock = useCallback(() => {
+    if (!isLyricsRef.current || dockHiddenRef.current || isScrubbingRef.current || moreMenuOpenRef.current) return
+    dockHiddenRef.current = true
+    setDockHidden(true)
+    Animated.parallel([
+      Animated.timing(dockTranslateY, {
+        toValue: dockHeightRef.current + 28,
+        duration: 210,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: true,
+      }),
+      Animated.timing(dockOpacity, {
+        toValue: 0,
+        duration: 185,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: true,
+      }),
+    ]).start()
+  }, [dockTranslateY, dockOpacity])
+
+  const scheduleDockHide = useCallback(() => {
+    clearIdleTimer()
+    if (!isLyricsRef.current || isScrubbingRef.current || moreMenuOpenRef.current) return
+    idleTimerRef.current = setTimeout(() => {
+      idleTimerRef.current = null
+      hideDock()
+    }, LYRIC_DOCK_IDLE_MS)
+  }, [clearIdleTimer, hideDock])
+
+  const showDock = useCallback((reschedule = true) => {
+    clearIdleTimer()
+    if (dockHiddenRef.current) {
+      dockHiddenRef.current = false
+      setDockHidden(false)
+      Animated.parallel([
+        Animated.spring(dockTranslateY, {
+          toValue: 0,
+          tension: 155,
+          friction: 19,
+          useNativeDriver: true,
+        }),
+        Animated.timing(dockOpacity, {
+          toValue: 1,
+          duration: 200,
+          easing: Easing.out(Easing.cubic),
+          useNativeDriver: true,
+        }),
+      ]).start()
+    }
+    if (reschedule && isLyricsRef.current && !isScrubbingRef.current && !moreMenuOpenRef.current) {
+      scheduleDockHide()
+    }
+  }, [clearIdleTimer, dockTranslateY, dockOpacity, scheduleDockHide])
+
+  const handleDockInteract = useCallback(() => {
+    if (isLyricsRef.current) {
+      showDock(true)
+    }
+  }, [showDock])
+
+  const handleScrubChange = useCallback((scrubbing: boolean) => {
+    isScrubbingRef.current = scrubbing
+    if (!isLyricsRef.current) return
+    if (scrubbing) {
+      clearIdleTimer()
+    } else {
+      scheduleDockHide()
+    }
+  }, [clearIdleTimer, scheduleDockHide])
 
   useEffect(() => {
-    isLyricsRef.current = viewMode === 'lyrics'
-    if (viewMode === 'lyrics') {
+    if (!isLyricsRef.current) return
+    if (moreMenuOpen) {
+      clearIdleTimer()
+    } else {
+      scheduleDockHide()
+    }
+  }, [moreMenuOpen, clearIdleTimer, scheduleDockHide])
+
+  const handleTapLyricsBlank = useCallback(() => {
+    if (!isLyricsRef.current) return
+    if (dockHiddenRef.current) {
+      showDock(true)
+    } else {
+      clearIdleTimer()
+      hideDock()
+    }
+  }, [showDock, clearIdleTimer, hideDock])
+
+  useEffect(() => {
+    const enteringLyrics = viewMode === 'lyrics'
+    isLyricsRef.current = enteringLyrics
+    if (enteringLyrics) {
       screenkeepAwake()
+      showDock(true)
     } else {
       screenUnkeepAwake()
+      showDock(false)
     }
-  }, [viewMode])
+    modeFade.setValue(0.86)
+    Animated.timing(modeFade, {
+      toValue: 1,
+      duration: 180,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: true,
+    }).start()
+  }, [viewMode, showDock, modeFade])
 
   useEffect(() => {
     const appStateSub = AppState.addEventListener('change', (state) => {
@@ -60,11 +192,12 @@ export default memo(({
 
     global.state_event.on('componentIdsUpdated', handleComponentIdsChange)
     return () => {
+      clearIdleTimer()
       global.state_event.off('componentIdsUpdated', handleComponentIdsChange)
       appStateSub.remove()
       screenUnkeepAwake()
     }
-  }, [])
+  }, [clearIdleTimer])
 
   const handleBack = useCallback(() => {
     if (commonState.componentIds.playDetail) {
@@ -95,31 +228,48 @@ export default memo(({
     }
   }, [])
 
+  const handleDockLayout = useCallback((e: LayoutChangeEvent) => {
+    const h = Math.ceil(e.nativeEvent.layout.height)
+    if (h > 60 && Math.abs(h - dockHeightRef.current) > 2) {
+      dockHeightRef.current = h
+      setDockHeight(h)
+    }
+  }, [])
+
   const coverSize = artBoxSize.width > 0 && artBoxSize.height > 0
-    ? Math.min(380, Math.floor(Math.min(artBoxSize.width - HORIZONTAL_INSET * 2, artBoxSize.height - 20)))
+    ? Math.min(340, Math.floor(Math.min(artBoxSize.width - HORIZONTAL_INSET * 2, artBoxSize.height - 16)))
     : 0
+
+  const lyricsDockScrim = viewMode === 'lyrics'
+    ? (palette.isDark ? 'rgba(11,14,20,0.80)' : 'rgba(244,246,250,0.88)')
+    : 'transparent'
 
   return (
     <View style={{ ...styles.root, paddingTop: statusBarHeight }}>
-      {/* Minimal top bar (BYD split frame already renders its own system grabber pill above) */}
+      {/* Clean top bar with crisp Apple '<' back chevron */}
       <View style={styles.topBar} nativeID={NAV_SHEAR_NATIVE_IDS.playDetail_header}>
         <TouchableOpacity
           style={styles.backBtn}
-          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+          hitSlop={{ top: 10, bottom: 10, left: 10, right: 12 }}
           activeOpacity={0.55}
           onPress={handleBack}
         >
-          <Icon name="chevron-left" rawSize={18} color={theme['c-font-label']} style={styles.backIcon} />
+          <AppleIcon name="back" size={21.5} color={palette.inkSub} />
         </TouchableOpacity>
         <TouchableOpacity style={styles.grabberHitArea} activeOpacity={1} onPress={handleBack} />
         <View style={styles.topBarSpacer} />
       </View>
 
-      {/* Main dynamic region: Cover | Lyrics | Queue */}
-      <View style={styles.mainRegion}>
+      {/* Main dynamic region: Cover | Persistent Mini Header + (Lyrics | Queue) */}
+      <View
+        style={[
+          styles.mainRegion,
+          viewMode !== 'lyrics' ? { paddingBottom: dockHeight } : undefined,
+        ]}
+      >
         {viewMode === 'cover'
           ? (
-            <View style={styles.coverView}>
+            <Animated.View style={[styles.coverView, { opacity: modeFade }]}>
               <View style={styles.artContainer} onLayout={handleArtBoxLayout}>
                 {coverSize >= 48
                   ? (
@@ -134,55 +284,85 @@ export default memo(({
               <AppleTrackMetaRow
                 variant="large"
                 horizontalInset={HORIZONTAL_INSET}
-                onPressMore={onOpenMore}
+                onPressMore={() => { onOpenMore('bottom') }}
               />
-            </View>
+            </Animated.View>
             )
-          : null}
-
-        {viewMode === 'lyrics'
-          ? (
+          : (
             <View style={styles.subView}>
+              {/* Single persistent mini header across Lyrics <-> Queue: zero unmount/flash */}
               <AppleTrackMetaRow
                 variant="mini"
-                horizontalInset={20}
+                horizontalInset={18}
                 onPressThumb={handleReturnCover}
-                onPressMore={onOpenMore}
+                onPressMore={() => { onOpenMore('top') }}
+                onUserInteract={handleDockInteract}
               />
-              <AppleLyricView compact />
+              <Animated.View style={[styles.subBody, { opacity: modeFade }]}>
+                {viewMode === 'lyrics'
+                  ? (
+                    <AppleLyricView
+                      compact
+                      bottomInset={dockHeight}
+                      onTapBlank={handleTapLyricsBlank}
+                      onUserInteract={handleDockInteract}
+                    />
+                    )
+                  : <QueuePanel initialTab="queue" compact embedded />}
+              </Animated.View>
             </View>
-            )
-          : null}
-
-        {viewMode === 'queue'
-          ? (
-            <View style={styles.subView}>
-              <AppleTrackMetaRow
-                variant="mini"
-                horizontalInset={20}
-                onPressThumb={handleReturnCover}
-                onPressMore={onOpenMore}
-              />
-              <View style={styles.queueWrap}>
-                <QueuePanel initialTab="queue" compact />
-              </View>
-            </View>
-            )
-          : null}
+            )}
       </View>
 
-      {/* Pixel-locked Apple Music bottom control dock across all 3 views */}
-      <View style={styles.bottomDock} nativeID={NAV_SHEAR_NATIVE_IDS.playDetail_player}>
-        <AppleProgressSection horizontalInset={HORIZONTAL_INSET} />
-        <AppleTransportRow compact horizontalInset={HORIZONTAL_INSET} />
+      {/* Compact centered restore pill when dock is auto-hidden in Lyrics mode (does not block side scroll) */}
+      {viewMode === 'lyrics' && dockHidden
+        ? (
+          <View style={styles.hiddenRestoreWrap} pointerEvents="box-none">
+            <Pressable
+              style={styles.hiddenRestorePillHit}
+              onPress={() => { showDock(true) }}
+            >
+              <View style={[styles.hiddenRestoreBar, { backgroundColor: palette.inkMuted }]} />
+            </Pressable>
+          </View>
+          )
+        : null}
+
+      {/* Rigid single-unit GPU overlay bottom dock (pixel-locked across all 3 views) */}
+      <Animated.View
+        onLayout={handleDockLayout}
+        pointerEvents={viewMode === 'lyrics' && dockHidden ? 'none' : 'auto'}
+        style={[
+          styles.bottomDock,
+          {
+            backgroundColor: lyricsDockScrim,
+            opacity: dockOpacity,
+            transform: [{ translateY: dockTranslateY }],
+          },
+        ]}
+        nativeID={NAV_SHEAR_NATIVE_IDS.playDetail_player}
+      >
+        <AppleProgressSection
+          compact
+          horizontalInset={HORIZONTAL_INSET}
+          onUserInteract={handleDockInteract}
+          onScrubChange={handleScrubChange}
+        />
+        <AppleTransportRow
+          compact
+          horizontalInset={HORIZONTAL_INSET}
+          onUserInteract={handleDockInteract}
+        />
         <AppleBottomToolbar
+          compact
           lyricsActive={viewMode === 'lyrics'}
           queueActive={viewMode === 'queue'}
-          horizontalInset={HORIZONTAL_INSET + 4}
+          horizontalInset={HORIZONTAL_INSET}
           onToggleLyrics={handleToggleLyrics}
           onToggleQueue={handleToggleQueue}
+          onUserInteract={handleDockInteract}
         />
-      </View>
+      </Animated.View>
     </View>
   )
 })
@@ -191,29 +371,27 @@ const styles = StyleSheet.create({
   root: {
     flex: 1,
     flexDirection: 'column',
+    position: 'relative',
   },
   topBar: {
-    height: 28,
+    height: 30,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 14,
+    paddingHorizontal: 10,
   },
   backBtn: {
-    width: 34,
-    height: 28,
+    width: 36,
+    height: 30,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  backIcon: {
-    opacity: 0.68,
-  },
   grabberHitArea: {
     flex: 1,
-    height: 28,
+    height: 30,
   },
   topBarSpacer: {
-    width: 34,
+    width: 36,
   },
   mainRegion: {
     flex: 1,
@@ -230,21 +408,43 @@ const styles = StyleSheet.create({
     minHeight: 0,
     alignItems: 'center',
     justifyContent: 'center',
-    paddingVertical: 6,
+    paddingVertical: 4,
   },
   subView: {
     flex: 1,
     minHeight: 0,
     flexDirection: 'column',
   },
-  queueWrap: {
+  subBody: {
     flex: 1,
     minHeight: 0,
   },
+  hiddenRestoreWrap: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 2,
+    alignItems: 'center',
+    zIndex: 4,
+  },
+  hiddenRestorePillHit: {
+    width: 88,
+    height: 24,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  hiddenRestoreBar: {
+    width: 38,
+    height: 4,
+    borderRadius: 2,
+    opacity: 0.65,
+  },
   bottomDock: {
-    flexGrow: 0,
-    flexShrink: 0,
-    width: '100%',
-    paddingTop: 2,
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    paddingTop: 4,
+    zIndex: 5,
   },
 })

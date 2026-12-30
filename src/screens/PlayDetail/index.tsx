@@ -1,18 +1,20 @@
-import { useCallback, useEffect, useRef } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { StyleSheet, View } from 'react-native'
 import { useHorizontalMode } from '@/utils/hooks'
 
 import Vertical from './Vertical'
 import Horizontal from './Horizontal'
 import PageContent from '@/components/PageContent'
 import StatusBar from '@/components/common/StatusBar'
-import type { PopupType } from '@/components/common/Popup'
-import { AppleMoreMenu } from './AppleMusic/AppleControls'
+import AmbientBackdrop from './AppleMusic/AmbientBackdrop'
+import { AppleMoreMenu, type AppleMoreMenuType, type MoreMenuAnchor } from './AppleMusic/AppleControls'
 import { removeComponentId, setComponentId } from '@/core/common'
 import { COMPONENT_IDS } from '@/config/constant'
 
 export default ({ componentId }: { componentId: string }) => {
   const isHorizontalMode = useHorizontalMode()
-  const morePopupRef = useRef<PopupType>(null)
+  const moreMenuRef = useRef<AppleMoreMenuType>(null)
+  const [moreMenuOpen, setMoreMenuOpen] = useState(false)
 
   useEffect(() => {
     setComponentId(COMPONENT_IDS.playDetail, componentId)
@@ -22,22 +24,33 @@ export default ({ componentId }: { componentId: string }) => {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  const handleOpenMore = useCallback(() => {
-    morePopupRef.current?.setVisible(true)
+  const handleOpenMore = useCallback((anchor: MoreMenuAnchor = 'bottom') => {
+    moreMenuRef.current?.show(anchor)
   }, [])
 
   return (
     <PageContent>
-      <StatusBar />
-      {
-        isHorizontalMode
-          ? <Horizontal componentId={componentId} onOpenMore={handleOpenMore} />
-          : <Vertical componentId={componentId} onOpenMore={handleOpenMore} />
-      }
-      <AppleMoreMenu
-        direction={isHorizontalMode ? 'horizontal' : 'vertical'}
-        popupRef={morePopupRef}
-      />
+      <View style={styles.root}>
+        <AmbientBackdrop />
+        <StatusBar />
+        {
+          isHorizontalMode
+            ? <Horizontal componentId={componentId} onOpenMore={handleOpenMore} />
+            : <Vertical componentId={componentId} onOpenMore={handleOpenMore} moreMenuOpen={moreMenuOpen} />
+        }
+        <AppleMoreMenu
+          ref={moreMenuRef}
+          direction={isHorizontalMode ? 'horizontal' : 'vertical'}
+          onVisibilityChange={setMoreMenuOpen}
+        />
+      </View>
     </PageContent>
   )
 }
+
+const styles = StyleSheet.create({
+  root: {
+    flex: 1,
+    position: 'relative',
+  },
+})

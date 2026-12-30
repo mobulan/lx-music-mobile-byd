@@ -14,6 +14,9 @@
 
 
 -keep class org.jaudiotagger.tag.** { *; }
+-keep class cn.toside.music.mobile.utils.BlurBoxViewManager { *; }
+-keep class cn.toside.music.mobile.loudness.** { *; }
+-keep class com.guichaguri.trackplayer.dsp.** { *; }
 
 
 -keep public class com.dylanvann.fastimage.* {*;}

@@ -16,6 +16,7 @@ import java.util.List;
 import cn.toside.music.mobile.cache.CachePackage;
 import cn.toside.music.mobile.crypto.CryptoPackage;
 import cn.toside.music.mobile.eq.EqPackage;
+import cn.toside.music.mobile.loudness.LoudnessPackage;
 import cn.toside.music.mobile.lanImport.LanImportPackage;
 import cn.toside.music.mobile.lyric.LyricPackage;
 import cn.toside.music.mobile.userApi.UserApiPackage;
@@ -49,6 +50,7 @@ public class MainApplication extends NavigationApplication {
           packages.add(new LanImportPackage());
           packages.add(new VoicePackage());
           packages.add(new EqPackage());
+          packages.add(new LoudnessPackage());
           return packages;
         }
 

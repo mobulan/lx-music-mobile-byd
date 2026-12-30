@@ -1,61 +1,418 @@
-import { memo, useCallback, useMemo, useState } from 'react'
-import { FlatList, TouchableOpacity, View } from 'react-native'
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import {
+  Animated,
+  type CellRendererProps,
+  Easing,
+  FlatList,
+  PanResponder,
+  StyleSheet,
+  TouchableOpacity,
+  View,
+} from 'react-native'
 import Text from '@/components/common/Text'
-import { Icon } from '@/components/common/Icon'
-import { useTheme } from '@/store/theme/hook'
-import { useSettingValue } from '@/store/setting/hook'
-import { updateSetting } from '@/core/common'
-import { createStyle, toast } from '@/utils/tools'
+import { AppleIcon } from '@/components/common/AppleIcon'
+import { toast } from '@/utils/tools'
+import { useApplePalette } from '@/screens/PlayDetail/AppleMusic/AmbientBackdrop'
 import { playQueueEngine } from './engine'
 import { usePlayQueue } from './hooks'
 import { toPlainMusicInfo } from './smartPlaylists'
+import TrackThumb from './TrackThumb'
 import type { QueueItem } from './types'
 
-type FlatRow =
-  | { kind: 'section', key: string, title: string, count: number, actionLabel?: string, onAction?: () => void }
-  | { kind: 'item', key: string, item: QueueItem, queueIndex: number, section: 'played' | 'current' | 'upnext' | 'upcoming' }
+type SectionKind = 'played' | 'upnext' | 'upcoming'
 
-const MODE_META: Record<string, { label: string, icon: string, next: LX.AppSetting['player.togglePlayMethod'] }> = {
-  listLoop: { label: '列表循环', icon: 'list-loop', next: 'random' },
-  random: { label: '随机播放', icon: 'list-random', next: 'singleLoop' },
-  singleLoop: { label: '单曲循环', icon: 'single-loop', next: 'list' },
-  list: { label: '顺序播放', icon: 'list-order', next: 'none' },
-  none: { label: '播完停止', icon: 'single', next: 'listLoop' },
+interface ItemRow {
+  kind: 'item'
+  key: string
+  item: QueueItem
+  queueIndex: number
+  section: SectionKind
+  slotIndex: number
+  sectionIndices: number[]
 }
 
+type FlatRow =
+  | { kind: 'playedToggle', key: string, count: number }
+  | { kind: 'section', key: string, title: string, subtitle?: string, icon?: 'trash' | 'reshuffle', onAction?: () => void }
+  | ItemRow
+
+interface ActiveDragState {
+  uid: string
+  section: SectionKind
+  fromSlot: number
+  hoverSlot: number
+  sectionIndices: number[]
+}
+
+const DRAG_ACTIVATION_PX = 6
+
+interface DraggableQueueRowProps {
+  row: ItemRow
+  rowHeight: number
+  thumbSize: number
+  thumbRadius: number
+  compact: boolean
+  currentIndex: number
+  isExpanded: boolean
+  isDraggingThis: boolean
+  isAnyDragging: boolean
+  siblingShiftPx: number
+  dragTranslateY: Animated.Value
+  onHandleGrant: (uid: string) => void
+  onToggleExpand: (uid: string) => void
+  onDragStart: (row: ItemRow) => void
+  onDragMove: (dy: number) => void
+  onDragEnd: (commit: boolean) => void
+}
+
+const QueueTrackRow = memo(({
+  row,
+  rowHeight,
+  thumbSize,
+  thumbRadius,
+  compact,
+  currentIndex,
+  isExpanded,
+  isDraggingThis,
+  isAnyDragging,
+  siblingShiftPx,
+  dragTranslateY,
+  onHandleGrant,
+  onToggleExpand,
+  onDragStart,
+  onDragMove,
+  onDragEnd,
+}: DraggableQueueRowProps) => {
+  const palette = useApplePalette()
+  const info = toPlainMusicInfo(row.item.musicInfo)
+  const isPlayed = row.section === 'played'
+  const isUpcoming = row.section === 'upnext' || row.section === 'upcoming'
+
+  const shiftAnim = useRef(new Animated.Value(0)).current
+  const rowRef = useRef(row)
+  rowRef.current = row
+  const callbacksRef = useRef({ onHandleGrant, onToggleExpand, onDragStart, onDragMove, onDragEnd })
+  callbacksRef.current = { onHandleGrant, onToggleExpand, onDragStart, onDragMove, onDragEnd }
+
+  useEffect(() => {
+    // Snap immediately when drag finishes so committed layout doesn't double-shift
+    if (!isAnyDragging && siblingShiftPx === 0) {
+      shiftAnim.stopAnimation()
+      shiftAnim.setValue(0)
+      return
+    }
+    Animated.timing(shiftAnim, {
+      toValue: isDraggingThis ? 0 : siblingShiftPx,
+      duration: 140,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: true,
+    }).start()
+  }, [siblingShiftPx, isDraggingThis, isAnyDragging, shiftAnim])
+
+  const dragActiveRef = useRef(false)
+
+  // Always release drag lock if this row unmounts mid-gesture (e.g. song auto-advances)
+  useEffect(() => {
+    return () => {
+      if (dragActiveRef.current) {
+        dragActiveRef.current = false
+        callbacksRef.current.onDragEnd(false)
+      }
+    }
+  }, [])
+
+  const handlePanResponder = useRef(
+    PanResponder.create({
+      onStartShouldSetPanResponder: () => true,
+      onStartShouldSetPanResponderCapture: () => true,
+      onMoveShouldSetPanResponder: () => true,
+      onMoveShouldSetPanResponderCapture: () => true,
+      onPanResponderTerminationRequest: () => false,
+      onShouldBlockNativeResponder: () => true,
+      onPanResponderGrant: () => {
+        dragActiveRef.current = false
+        callbacksRef.current.onHandleGrant(rowRef.current.item.uid)
+      },
+      onPanResponderMove: (_evt, gs) => {
+        if (!dragActiveRef.current && Math.abs(gs.dy) > DRAG_ACTIVATION_PX) {
+          dragActiveRef.current = true
+          callbacksRef.current.onDragStart(rowRef.current)
+        }
+        if (dragActiveRef.current) {
+          callbacksRef.current.onDragMove(gs.dy)
+        }
+      },
+      onPanResponderRelease: (_evt, gs) => {
+        if (dragActiveRef.current) {
+          dragActiveRef.current = false
+          callbacksRef.current.onDragEnd(true)
+        } else if (Math.abs(gs.dy) <= DRAG_ACTIVATION_PX && Math.abs(gs.dx) <= 12) {
+          callbacksRef.current.onToggleExpand(rowRef.current.item.uid)
+        }
+      },
+      onPanResponderTerminate: () => {
+        if (dragActiveRef.current) {
+          dragActiveRef.current = false
+          callbacksRef.current.onDragEnd(false)
+        }
+      },
+    }),
+  ).current
+
+  const canPinNext = isUpcoming && row.queueIndex > currentIndex + 1
+  const canMoveUp = isUpcoming && row.slotIndex > 0
+  const canMoveDown = isUpcoming && row.slotIndex < row.sectionIndices.length - 1
+
+  const translateY = isDraggingThis ? dragTranslateY : shiftAnim
+
+  return (
+    <Animated.View
+      style={[
+        styles.rowOuter,
+        {
+          backgroundColor: isDraggingThis
+            ? palette.surfaceElevated
+            : (isExpanded ? palette.surfaceCard : 'transparent'),
+          borderRadius: isDraggingThis || isExpanded ? 11 : 0,
+          marginHorizontal: compact ? 8 : 10,
+          opacity: isPlayed ? 0.56 : 1,
+          transform: [
+            { translateY },
+            { scale: isDraggingThis ? 1.02 : 1 },
+          ],
+        },
+      ]}
+    >
+      <View style={[styles.rowMainWrap, { height: rowHeight }]}>
+        <TouchableOpacity
+          style={styles.rowTapArea}
+          activeOpacity={0.62}
+          onPress={() => {
+            if (isExpanded) {
+              onToggleExpand(row.item.uid)
+              return
+            }
+            void playQueueEngine.jumpToIndex(row.queueIndex)
+          }}
+        >
+          <TrackThumb
+            picUrl={info.meta?.picUrl}
+            name={info.name}
+            size={thumbSize}
+            radius={thumbRadius}
+          />
+          <View style={styles.infoBox}>
+            <Text
+              size={compact ? 13.5 : 14.5}
+              color={palette.ink}
+              style={styles.trackTitle}
+              numberOfLines={1}
+            >
+              {info.name}
+            </Text>
+            <Text
+              size={compact ? 11.5 : 12.5}
+              color={palette.inkSub}
+              style={styles.trackArtist}
+              numberOfLines={1}
+            >
+              {info.singer || '未知歌手'}
+            </Text>
+          </View>
+        </TouchableOpacity>
+
+        {/* Dual-mode ≡ handle: tap expands inline icon drawer; drag reorders smoothly */}
+        {isUpcoming
+          ? (
+            <View
+              style={[styles.dragHandle, { height: rowHeight }]}
+              {...handlePanResponder.panHandlers}
+            >
+              <AppleIcon
+                name="drag"
+                size={compact ? 15 : 16}
+                color={isDraggingThis || isExpanded ? palette.ink : palette.inkMuted}
+              />
+            </View>
+            )
+          : null}
+      </View>
+
+      {/* Inline icon-only action drawer on ≡ tap */}
+      {isUpcoming && isExpanded && !isDraggingThis
+        ? (
+          <View style={[styles.actionDrawer, { borderTopColor: palette.hairline }]}>
+            {canPinNext
+              ? (
+                <TouchableOpacity
+                  style={[styles.drawerIconBtn, { backgroundColor: palette.pillBg }]}
+                  activeOpacity={0.6}
+                  onPress={() => {
+                    onToggleExpand(row.item.uid)
+                    playQueueEngine.pinItemNext(row.queueIndex)
+                    toast(`下一首：${info.name}`)
+                  }}
+                >
+                  <AppleIcon name="pin-top" size={14} color={palette.ink} />
+                </TouchableOpacity>
+                )
+              : null}
+            {canMoveUp
+              ? (
+                <TouchableOpacity
+                  style={[styles.drawerIconBtn, { backgroundColor: palette.pillBg }]}
+                  activeOpacity={0.6}
+                  onPress={() => {
+                    const targetIdx = row.sectionIndices[row.slotIndex - 1]
+                    playQueueEngine.moveItem(row.queueIndex, targetIdx)
+                  }}
+                >
+                  <AppleIcon name="arrow-up" size={14} color={palette.ink} />
+                </TouchableOpacity>
+                )
+              : null}
+            {canMoveDown
+              ? (
+                <TouchableOpacity
+                  style={[styles.drawerIconBtn, { backgroundColor: palette.pillBg }]}
+                  activeOpacity={0.6}
+                  onPress={() => {
+                    const targetIdx = row.sectionIndices[row.slotIndex + 1]
+                    playQueueEngine.moveItem(row.queueIndex, targetIdx)
+                  }}
+                >
+                  <AppleIcon name="arrow-down" size={14} color={palette.ink} />
+                </TouchableOpacity>
+                )
+              : null}
+            <TouchableOpacity
+              style={[styles.drawerIconBtn, { backgroundColor: palette.pillBg }]}
+              activeOpacity={0.6}
+              onPress={() => {
+                onToggleExpand(row.item.uid)
+                playQueueEngine.removeItem(row.queueIndex)
+              }}
+            >
+              <AppleIcon name="trash" size={14} color={palette.accent} />
+            </TouchableOpacity>
+          </View>
+          )
+        : null}
+    </Animated.View>
+  )
+})
+
 export default memo(({ compact = false }: { compact?: boolean }) => {
-  const theme = useTheme()
-  const { queue, currentIndex, sourceLabel } = usePlayQueue()
-  const togglePlayMethod = useSettingValue('player.togglePlayMethod')
+  const palette = useApplePalette()
+  const { queue, currentIndex } = usePlayQueue()
+
   const [showPlayed, setShowPlayed] = useState(false)
+  const [expandedUid, setExpandedUid] = useState<string | null>(null)
+  const [dragState, setDragState] = useState<ActiveDragState | null>(null)
 
-  const modeInfo = MODE_META[togglePlayMethod] ?? MODE_META.listLoop
+  const dragTranslateY = useRef(new Animated.Value(0)).current
+  const dragSessionRef = useRef<ActiveDragState | null>(null)
+  const draggingUidRef = useRef<string | null>(null)
+  draggingUidRef.current = dragState?.uid ?? null
 
-  const handleToggleMode = useCallback(() => {
-    updateSetting({ 'player.togglePlayMethod': modeInfo.next })
-    toast(`已切换为${MODE_META[modeInfo.next].label}`)
-  }, [modeInfo.next])
+  const rowHeight = compact ? 48 : 54
+  const thumbSize = compact ? 38 : 42
+  const thumbRadius = compact ? 6 : 7
+
+  const abortDrag = useCallback(() => {
+    if (!dragSessionRef.current) return
+    dragSessionRef.current = null
+    dragTranslateY.stopAnimation()
+    dragTranslateY.setValue(0)
+    setDragState(null)
+  }, [dragTranslateY])
+
+  // Abort any active drag immediately if queue or current track mutates externally
+  useEffect(() => {
+    abortDrag()
+  }, [queue, currentIndex, abortDrag])
 
   const handleReshuffle = useCallback(() => {
+    setExpandedUid(null)
     playQueueEngine.reshuffleUpcoming()
-    toast('已重新规划后续随机顺序')
+    toast('已重排待播')
   }, [])
 
   const handleClearUpNext = useCallback(() => {
+    setExpandedUid(null)
     playQueueEngine.clearUpNextOnly()
-    toast('已清空插播待播曲目')
   }, [])
 
   const handleClearPlayed = useCallback(() => {
+    setShowPlayed(false)
     playQueueEngine.clearPlayedInQueue()
-    toast('已清除本次已播记录')
   }, [])
 
-  const { rows, playedCount, upNextCount, upcomingCount } = useMemo(() => {
-    const out: FlatRow[] = []
-    if (!queue.length) {
-      return { rows: out, playedCount: 0, upNextCount: 0, upcomingCount: 0 }
+  const handleGrant = useCallback((uid: string) => {
+    // Collapse any OTHER expanded row immediately before dy movement begins
+    setExpandedUid(prev => (prev && prev !== uid ? null : prev))
+  }, [])
+
+  const handleToggleExpand = useCallback((uid: string) => {
+    setExpandedUid(prev => (prev === uid ? null : uid))
+  }, [])
+
+  const handleDragStart = useCallback((row: ItemRow) => {
+    setExpandedUid(null)
+    dragTranslateY.setValue(0)
+    const session: ActiveDragState = {
+      uid: row.item.uid,
+      section: row.section,
+      fromSlot: row.slotIndex,
+      hoverSlot: row.slotIndex,
+      sectionIndices: row.sectionIndices,
     }
+    dragSessionRef.current = session
+    setDragState(session)
+  }, [dragTranslateY])
+
+  const handleDragMove = useCallback((rawDy: number) => {
+    const s = dragSessionRef.current
+    if (!s) return
+    const maxSlot = s.sectionIndices.length - 1
+    const minDy = -s.fromSlot * rowHeight
+    const maxDy = (maxSlot - s.fromSlot) * rowHeight
+    const clampedDy = Math.max(minDy, Math.min(maxDy, rawDy))
+    dragTranslateY.setValue(clampedDy)
+
+    const deltaSlots = Math.round(clampedDy / rowHeight)
+    const nextHover = Math.max(0, Math.min(maxSlot, s.fromSlot + deltaSlots))
+    if (nextHover !== s.hoverSlot) {
+      const updated: ActiveDragState = { ...s, hoverSlot: nextHover }
+      dragSessionRef.current = updated
+      setDragState(updated)
+    }
+  }, [rowHeight, dragTranslateY])
+
+  const handleDragEnd = useCallback((commit: boolean) => {
+    const s = dragSessionRef.current
+    dragSessionRef.current = null
+    dragTranslateY.setValue(0)
+    setDragState(null)
+    if (commit && s && s.hoverSlot !== s.fromSlot) {
+      const fromIdx = s.sectionIndices[s.fromSlot]
+      const toIdx = s.sectionIndices[s.hoverSlot]
+      if (fromIdx !== undefined && toIdx !== undefined && fromIdx !== toIdx) {
+        playQueueEngine.moveItem(fromIdx, toIdx)
+      }
+    }
+  }, [dragTranslateY])
+
+  useEffect(() => {
+    return () => {
+      dragSessionRef.current = null
+      dragTranslateY.stopAnimation()
+    }
+  }, [dragTranslateY])
+
+  const rows = useMemo<FlatRow[]>(() => {
+    const out: FlatRow[] = []
+    if (!queue.length) return out
 
     const playedItems: Array<{ item: QueueItem, idx: number }> = []
     const upNextItems: Array<{ item: QueueItem, idx: number }> = []
@@ -71,48 +428,52 @@ export default memo(({ compact = false }: { compact?: boolean }) => {
     }
 
     if (playedItems.length > 0) {
-      out.push({
-        kind: 'section',
-        key: 'sec_played',
-        title: showPlayed ? '本次已播清单（点击重播）' : '本次已播清单（已折叠）',
-        count: playedItems.length,
-        actionLabel: showPlayed ? '清空' : '展开',
-        onAction: showPlayed ? handleClearPlayed : () => { setShowPlayed(true) },
-      })
+      out.push({ kind: 'playedToggle', key: 'played_toggle', count: playedItems.length })
       if (showPlayed) {
-        for (const p of playedItems) {
-          out.push({ kind: 'item', key: `p_${p.item.uid}`, item: p.item, queueIndex: p.idx, section: 'played' })
+        out.push({
+          kind: 'section',
+          key: 'sec_played',
+          title: '已播',
+          icon: 'trash',
+          onAction: handleClearPlayed,
+        })
+        const revPlayed = [...playedItems].reverse()
+        const playedIndices = revPlayed.map(p => p.idx)
+        for (let s = 0; s < revPlayed.length; s++) {
+          const p = revPlayed[s]
+          out.push({
+            kind: 'item',
+            key: `p_${p.item.uid}`,
+            item: p.item,
+            queueIndex: p.idx,
+            section: 'played',
+            slotIndex: s,
+            sectionIndices: playedIndices,
+          })
         }
       }
-    }
-
-    if (currentIndex >= 0 && currentIndex < queue.length) {
-      out.push({
-        kind: 'section',
-        key: 'sec_current',
-        title: '正在播放',
-        count: 1,
-      })
-      out.push({
-        kind: 'item',
-        key: `c_${queue[currentIndex].uid}`,
-        item: queue[currentIndex],
-        queueIndex: currentIndex,
-        section: 'current',
-      })
     }
 
     if (upNextItems.length > 0) {
       out.push({
         kind: 'section',
         key: 'sec_upnext',
-        title: '插播 · 下一首播放',
-        count: upNextItems.length,
-        actionLabel: '清空插播',
+        title: '下一首播放',
+        icon: 'trash',
         onAction: handleClearUpNext,
       })
-      for (const u of upNextItems) {
-        out.push({ kind: 'item', key: `u_${u.item.uid}`, item: u.item, queueIndex: u.idx, section: 'upnext' })
+      const upNextIndices = upNextItems.map(u => u.idx)
+      for (let s = 0; s < upNextItems.length; s++) {
+        const u = upNextItems[s]
+        out.push({
+          kind: 'item',
+          key: `u_${u.item.uid}`,
+          item: u.item,
+          queueIndex: u.idx,
+          section: 'upnext',
+          slotIndex: s,
+          sectionIndices: upNextIndices,
+        })
       }
     }
 
@@ -120,35 +481,86 @@ export default memo(({ compact = false }: { compact?: boolean }) => {
       out.push({
         kind: 'section',
         key: 'sec_upcoming',
-        title: `继续播放 · ${sourceLabel || '当前队列'}`,
-        count: regularUpcoming.length,
-        actionLabel: '重洗后续',
+        title: '继续播放',
+        subtitle: '待播',
+        icon: 'reshuffle',
         onAction: handleReshuffle,
       })
-      for (const r of regularUpcoming) {
-        out.push({ kind: 'item', key: `r_${r.item.uid}`, item: r.item, queueIndex: r.idx, section: 'upcoming' })
+      const regularIndices = regularUpcoming.map(r => r.idx)
+      for (let s = 0; s < regularUpcoming.length; s++) {
+        const r = regularUpcoming[s]
+        out.push({
+          kind: 'item',
+          key: `r_${r.item.uid}`,
+          item: r.item,
+          queueIndex: r.idx,
+          section: 'upcoming',
+          slotIndex: s,
+          sectionIndices: regularIndices,
+        })
       }
     }
 
-    return {
-      rows: out,
-      playedCount: playedItems.length,
-      upNextCount: upNextItems.length,
-      upcomingCount: regularUpcoming.length,
-    }
-  }, [queue, currentIndex, sourceLabel, showPlayed, handleClearPlayed, handleClearUpNext, handleReshuffle])
+    return out
+  }, [queue, currentIndex, showPlayed, handleClearPlayed, handleClearUpNext, handleReshuffle])
+
+  // Elevate FlatList's CellRenderer itself so dragged row always paints above lower siblings
+  const renderCell = useCallback(({ item, style, children, ...props }: CellRendererProps<FlatRow>) => {
+    const isDraggedCell = item.kind === 'item' && item.item.uid === draggingUidRef.current
+    return (
+      <View
+        {...props}
+        style={[
+          style,
+          isDraggedCell ? styles.elevatedCell : undefined,
+        ]}
+      >
+        {children}
+      </View>
+    )
+  }, [])
 
   const renderRow = useCallback(({ item: row }: { item: FlatRow }) => {
+    if (row.kind === 'playedToggle') {
+      return (
+        <TouchableOpacity
+          style={styles.playedChevronBtn}
+          activeOpacity={0.6}
+          onPress={() => { setShowPlayed(v => !v) }}
+        >
+          <AppleIcon
+            name={showPlayed ? 'chevron-up' : 'chevron-down'}
+            size={14}
+            color={palette.inkMuted}
+          />
+        </TouchableOpacity>
+      )
+    }
+
     if (row.kind === 'section') {
       return (
-        <View style={{ ...styles.sectionHeader, borderBottomColor: theme['c-border-background'] }}>
-          <Text size={12} color={theme['c-primary']} style={styles.sectionTitle} numberOfLines={1}>
-            {row.title} ({row.count})
-          </Text>
-          {row.actionLabel && row.onAction
+        <View style={[styles.sectionHeader, { paddingHorizontal: compact ? 16 : 20 }]}>
+          <View style={styles.sectionTitleWrap}>
+            <Text size={compact ? 14 : 15} color={palette.ink} style={styles.sectionTitle} numberOfLines={1}>
+              {row.title}
+            </Text>
+            {row.subtitle
+              ? (
+                <Text size={11.5} color={palette.inkMuted} style={styles.sectionSub} numberOfLines={1}>
+                  {row.subtitle}
+                </Text>
+                )
+              : null}
+          </View>
+          {row.icon && row.onAction
             ? (
-              <TouchableOpacity style={styles.sectionActionBtn} onPress={row.onAction} activeOpacity={0.6}>
-                <Text size={11} color={theme['c-font-label']}>{row.actionLabel}</Text>
+              <TouchableOpacity
+                style={styles.sectionIconBtn}
+                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                activeOpacity={0.6}
+                onPress={row.onAction}
+              >
+                <AppleIcon name={row.icon} size={15} color={palette.inkSub} />
               </TouchableOpacity>
               )
             : null}
@@ -156,242 +568,179 @@ export default memo(({ compact = false }: { compact?: boolean }) => {
       )
     }
 
-    const info = toPlainMusicInfo(row.item.musicInfo)
-    const isCurrent = row.section === 'current'
-    const isPlayed = row.section === 'played'
-    const isUpcoming = row.section === 'upnext' || row.section === 'upcoming'
-    const canMoveUp = isUpcoming && row.queueIndex > currentIndex + 1
-    const canMoveDown = isUpcoming && row.queueIndex < queue.length - 1
+    const isDraggingThis = dragState?.uid === row.item.uid
+    let siblingShiftPx = 0
+    if (dragState && !isDraggingThis && dragState.section === row.section) {
+      const from = dragState.fromSlot
+      const hover = dragState.hoverSlot
+      const slot = row.slotIndex
+      if (from < hover && slot > from && slot <= hover) {
+        siblingShiftPx = -rowHeight
+      } else if (from > hover && slot >= hover && slot < from) {
+        siblingShiftPx = rowHeight
+      }
+    }
 
     return (
-      <View
-        style={{
-          ...styles.row,
-          backgroundColor: isCurrent ? theme['c-button-background'] : 'transparent',
-          borderBottomColor: theme['c-border-background'],
-        }}
-      >
-        <TouchableOpacity
-          style={styles.rowMain}
-          activeOpacity={0.6}
-          onPress={() => { void playQueueEngine.jumpToIndex(row.queueIndex) }}
-        >
-          <View style={styles.indexBox}>
-            {isCurrent
-              ? <Icon name="play" size={13} color={theme['c-primary']} />
-              : (
-                <Text size={11} color={theme['c-font-label']}>
-                  {row.queueIndex + 1}
-                </Text>
-                )}
-          </View>
-          <View style={styles.infoBox}>
-            <Text
-              size={compact ? 13 : 14}
-              color={isCurrent ? theme['c-primary'] : (isPlayed ? theme['c-font-label'] : theme['c-font'])}
-              numberOfLines={1}
-            >
-              {info.name}
-            </Text>
-            <Text size={11} color={theme['c-font-label']} numberOfLines={1}>
-              {info.singer || '未知歌手'}{row.item.isUpNext ? ' · 插播' : ''}
-            </Text>
-          </View>
-        </TouchableOpacity>
+      <QueueTrackRow
+        row={row}
+        rowHeight={rowHeight}
+        thumbSize={thumbSize}
+        thumbRadius={thumbRadius}
+        compact={compact}
+        currentIndex={currentIndex}
+        isExpanded={expandedUid === row.item.uid}
+        isDraggingThis={isDraggingThis}
+        isAnyDragging={dragState !== null}
+        siblingShiftPx={siblingShiftPx}
+        dragTranslateY={dragTranslateY}
+        onHandleGrant={handleGrant}
+        onToggleExpand={handleToggleExpand}
+        onDragStart={handleDragStart}
+        onDragMove={handleDragMove}
+        onDragEnd={handleDragEnd}
+      />
+    )
+  }, [
+    showPlayed,
+    palette.ink,
+    palette.inkSub,
+    palette.inkMuted,
+    compact,
+    dragState,
+    rowHeight,
+    thumbSize,
+    thumbRadius,
+    currentIndex,
+    expandedUid,
+    dragTranslateY,
+    handleGrant,
+    handleToggleExpand,
+    handleDragStart,
+    handleDragMove,
+    handleDragEnd,
+  ])
 
-        {!isCurrent
-          ? (
-            <View style={styles.rowActions}>
-              {isUpcoming && row.queueIndex > currentIndex + 1
-                ? (
-                  <TouchableOpacity
-                    style={styles.actionBtn}
-                    onPress={() => {
-                      playQueueEngine.pinItemNext(row.queueIndex)
-                      toast(`已置顶下一首：${info.name}`)
-                    }}
-                    activeOpacity={0.6}
-                  >
-                    <Text size={11} color={theme['c-primary']}>顶</Text>
-                  </TouchableOpacity>
-                  )
-                : null}
-              {!compact && canMoveUp
-                ? (
-                  <TouchableOpacity
-                    style={styles.actionBtn}
-                    onPress={() => { playQueueEngine.moveItem(row.queueIndex, row.queueIndex - 1) }}
-                    activeOpacity={0.6}
-                  >
-                    <Text size={12} color={theme['c-font-label']}>↑</Text>
-                  </TouchableOpacity>
-                  )
-                : null}
-              {!compact && canMoveDown
-                ? (
-                  <TouchableOpacity
-                    style={styles.actionBtn}
-                    onPress={() => { playQueueEngine.moveItem(row.queueIndex, row.queueIndex + 1) }}
-                    activeOpacity={0.6}
-                  >
-                    <Text size={12} color={theme['c-font-label']}>↓</Text>
-                  </TouchableOpacity>
-                  )
-                : null}
-              <TouchableOpacity
-                style={styles.actionBtn}
-                onPress={() => { playQueueEngine.removeItem(row.queueIndex) }}
-                activeOpacity={0.6}
-              >
-                <Icon name="close" size={12} color={theme['c-font-label']} />
-              </TouchableOpacity>
-            </View>
-            )
-          : null}
+  if (rows.length === 0) {
+    return (
+      <View style={styles.emptyBox}>
+        <Text size={13.5} color={palette.inkMuted}>暂无待播曲目</Text>
       </View>
     )
-  }, [theme, compact, currentIndex, queue.length])
+  }
 
   return (
-    <View style={styles.container}>
-      <View style={{ ...styles.toolbar, borderBottomColor: theme['c-border-background'] }}>
-        <TouchableOpacity
-          style={{ ...styles.chip, backgroundColor: theme['c-button-background'] }}
-          onPress={handleToggleMode}
-          activeOpacity={0.65}
-        >
-          <Icon name={modeInfo.icon} size={13} color={theme['c-button-font']} />
-          <Text size={12} color={theme['c-button-font']} style={styles.chipText}>{modeInfo.label}</Text>
-        </TouchableOpacity>
-
-        {playedCount > 0
-          ? (
-            <TouchableOpacity
-              style={{ ...styles.chip, backgroundColor: theme['c-button-background'] }}
-              onPress={() => { setShowPlayed(v => !v) }}
-              activeOpacity={0.65}
-            >
-              <Text size={12} color={theme['c-button-font']}>
-                {showPlayed ? `隐藏已播(${playedCount})` : `已播(${playedCount})`}
-              </Text>
-            </TouchableOpacity>
-            )
-          : null}
-
-        <View style={styles.toolbarSpacer} />
-        <Text size={11} color={theme['c-font-label']}>
-          待播 {upNextCount + upcomingCount}
-        </Text>
-      </View>
-
-      {rows.length === 0
-        ? (
-          <View style={styles.emptyBox}>
-            <Text size={13} color={theme['c-font-label']}>当前播放队列为空</Text>
-            <Text size={11} color={theme['c-font-label']} style={styles.emptySub}>
-              从歌单、全部歌曲或智能列表点播后，这里会提前展示完整的已播与继续播放规划
-            </Text>
-          </View>
-          )
-        : (
-          <FlatList
-            data={rows}
-            keyExtractor={item => item.key}
-            renderItem={renderRow}
-            initialNumToRender={20}
-            maxToRenderPerBatch={20}
-            windowSize={7}
-            removeClippedSubviews
-          />
-          )}
-    </View>
+    <FlatList
+      data={rows}
+      extraData={dragState?.uid}
+      keyExtractor={item => item.key}
+      renderItem={renderRow}
+      CellRendererComponent={renderCell}
+      scrollEnabled={dragState === null}
+      showsVerticalScrollIndicator={false}
+      fadingEdgeLength={56}
+      contentContainerStyle={styles.listContent}
+      initialNumToRender={16}
+      maxToRenderPerBatch={16}
+      windowSize={7}
+      removeClippedSubviews={false}
+    />
   )
 })
 
-const styles = createStyle({
-  container: {
-    flex: 1,
+const styles = StyleSheet.create({
+  listContent: {
+    paddingBottom: 14,
   },
-  toolbar: {
-    flexDirection: 'row',
+  elevatedCell: {
+    zIndex: 30,
+    elevation: 10,
+  },
+  playedChevronBtn: {
+    height: 20,
     alignItems: 'center',
-    paddingHorizontal: 10,
-    paddingVertical: 7,
-    borderBottomWidth: 0.5,
-    gap: 8,
-  },
-  toolbarSpacer: {
-    flex: 1,
-  },
-  chip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: 14,
-  },
-  chipText: {
-    marginLeft: 5,
+    justifyContent: 'center',
   },
   sectionHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 12,
-    paddingVertical: 7,
-    borderBottomWidth: 0.5,
+    paddingTop: 4,
+    paddingBottom: 4,
+  },
+  sectionTitleWrap: {
+    flex: 1,
+    minWidth: 0,
   },
   sectionTitle: {
-    flex: 1,
+    fontWeight: '700',
+    letterSpacing: -0.2,
   },
-  sectionActionBtn: {
-    paddingHorizontal: 8,
-    paddingVertical: 3,
+  sectionSub: {
+    marginTop: 1,
+    fontWeight: '500',
   },
-  row: {
+  sectionIconBtn: {
+    width: 30,
+    height: 28,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  rowOuter: {
+    overflow: 'visible',
+  },
+  rowMainWrap: {
     flexDirection: 'row',
     alignItems: 'center',
-    minHeight: 48,
-    paddingHorizontal: 8,
-    paddingVertical: 6,
-    borderBottomWidth: 0.5,
+    paddingLeft: 8,
+    paddingRight: 2,
   },
-  rowMain: {
+  rowTapArea: {
     flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
     minWidth: 0,
-  },
-  indexBox: {
-    minWidth: 38,
-    paddingRight: 4,
-    alignItems: 'center',
-    justifyContent: 'center',
+    height: '100%',
   },
   infoBox: {
     flex: 1,
     minWidth: 0,
-    paddingRight: 6,
+    marginLeft: 10,
+    paddingRight: 4,
   },
-  rowActions: {
-    flexDirection: 'row',
-    alignItems: 'center',
+  trackTitle: {
+    fontWeight: '600',
+    letterSpacing: -0.15,
   },
-  actionBtn: {
-    minWidth: 30,
-    height: 32,
+  trackArtist: {
+    marginTop: 1.5,
+  },
+  dragHandle: {
+    width: 38,
     alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: 4,
+    flexShrink: 0,
+  },
+  actionDrawer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'flex-end',
+    gap: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderTopWidth: StyleSheet.hairlineWidth,
+  },
+  drawerIconBtn: {
+    width: 34,
+    height: 28,
+    borderRadius: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   emptyBox: {
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
     padding: 24,
-  },
-  emptySub: {
-    marginTop: 8,
-    textAlign: 'center',
   },
 })

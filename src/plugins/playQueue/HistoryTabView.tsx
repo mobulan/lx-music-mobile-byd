@@ -1,11 +1,12 @@
 import { memo, useCallback, useMemo, useState } from 'react'
-import { FlatList, TextInput, TouchableOpacity, View } from 'react-native'
+import { FlatList, StyleSheet, TextInput, TouchableOpacity, View } from 'react-native'
 import Text from '@/components/common/Text'
-import { Icon } from '@/components/common/Icon'
-import { useTheme } from '@/store/theme/hook'
-import { createStyle, toast } from '@/utils/tools'
+import { AppleIcon } from '@/components/common/AppleIcon'
+import { toast } from '@/utils/tools'
+import { useApplePalette } from '@/screens/PlayDetail/AppleMusic/AmbientBackdrop'
 import { playQueueEngine } from './engine'
 import { usePlayHistory } from './hooks'
+import TrackThumb from './TrackThumb'
 import type { PlayHistoryEntry } from './types'
 
 const formatRelativeTime = (ts: number): string => {
@@ -16,16 +17,20 @@ const formatRelativeTime = (ts: number): string => {
   const now = new Date()
   const hh = String(d.getHours()).padStart(2, '0')
   const mm = String(d.getMinutes()).padStart(2, '0')
-  if (d.toDateString() === now.toDateString()) return `今天 ${hh}:${mm}`
+  if (d.toDateString() === now.toDateString()) return `${hh}:${mm}`
   const yesterday = new Date(now.getTime() - 86_400_000)
   if (d.toDateString() === yesterday.toDateString()) return `昨天 ${hh}:${mm}`
-  return `${d.getMonth() + 1}-${d.getDate()} ${hh}:${mm}`
+  return `${d.getMonth() + 1}-${d.getDate()}`
 }
 
 export default memo(({ compact = false }: { compact?: boolean }) => {
-  const theme = useTheme()
-  const { history, stats } = usePlayHistory()
+  const palette = useApplePalette()
+  const { history } = usePlayHistory()
   const [keyword, setKeyword] = useState('')
+
+  const rowHeight = compact ? 48 : 54
+  const thumbSize = compact ? 38 : 42
+  const thumbRadius = compact ? 6 : 7
 
   const filtered = useMemo(() => {
     const q = keyword.trim().toLowerCase()
@@ -49,120 +54,124 @@ export default memo(({ compact = false }: { compact?: boolean }) => {
   const handlePlayAll = useCallback((shuffle: boolean) => {
     if (!deduplicatedTracks.length) return
     void playQueueEngine.playCustomTracks(deduplicatedTracks, shuffle ? -1 : 0, {
-      sourceLabel: '全局播放历史',
+      sourceLabel: '播放历史',
       shuffle,
     })
-    toast(shuffle ? '已随机播放历史记录' : '已按顺序播放历史记录')
   }, [deduplicatedTracks])
 
   const handlePlayEntry = useCallback((entry: PlayHistoryEntry) => {
     const idx = deduplicatedTracks.findIndex(t => t.musicInfo.id === entry.musicInfo.id)
     void playQueueEngine.playCustomTracks(deduplicatedTracks, Math.max(0, idx), {
-      sourceLabel: '全局播放历史',
+      sourceLabel: '播放历史',
       shuffle: false,
     })
   }, [deduplicatedTracks])
 
   const renderItem = useCallback(({ item }: { item: PlayHistoryEntry }) => {
-    const count = stats[item.musicInfo.id]?.playCount ?? 1
     return (
-      <View style={{ ...styles.row, borderBottomColor: theme['c-border-background'] }}>
+      <View style={[styles.row, { height: rowHeight, paddingHorizontal: compact ? 16 : 20 }]}>
         <TouchableOpacity
           style={styles.rowMain}
-          activeOpacity={0.6}
+          activeOpacity={0.62}
           onPress={() => { handlePlayEntry(item) }}
         >
+          <TrackThumb
+            picUrl={item.musicInfo.meta?.picUrl}
+            name={item.musicInfo.name}
+            size={thumbSize}
+            radius={thumbRadius}
+          />
           <View style={styles.infoBox}>
-            <Text size={compact ? 13 : 14} numberOfLines={1}>{item.musicInfo.name}</Text>
-            <Text size={11} color={theme['c-font-label']} numberOfLines={1}>
-              {item.musicInfo.singer || '未知歌手'} · {formatRelativeTime(item.playedAt)} · 播{count}次
+            <Text size={compact ? 13.5 : 14.5} color={palette.ink} style={styles.title} numberOfLines={1}>
+              {item.musicInfo.name}
+            </Text>
+            <Text size={compact ? 11.5 : 12.5} color={palette.inkSub} style={styles.sub} numberOfLines={1}>
+              {item.musicInfo.singer || '未知歌手'} · {formatRelativeTime(item.playedAt)}
             </Text>
           </View>
         </TouchableOpacity>
 
         <View style={styles.rowActions}>
           <TouchableOpacity
-            style={styles.actionBtn}
+            style={styles.iconBtn}
+            activeOpacity={0.6}
             onPress={() => {
               playQueueEngine.enqueueUpNext([{ listId: item.listId, musicInfo: item.musicInfo }], 'next')
-              toast(`已添加下一首：${item.musicInfo.name}`)
+              toast(`下一首：${item.musicInfo.name}`)
             }}
-            activeOpacity={0.6}
           >
-            <Icon name="add-music" size={14} color={theme['c-primary']} />
+            <AppleIcon name="play-next" size={15} color={palette.inkSub} />
           </TouchableOpacity>
           <TouchableOpacity
-            style={styles.actionBtn}
-            onPress={() => { playQueueEngine.removeHistoryEntry(item.id) }}
+            style={styles.iconBtn}
             activeOpacity={0.6}
+            onPress={() => { playQueueEngine.removeHistoryEntry(item.id) }}
           >
-            <Icon name="close" size={12} color={theme['c-font-label']} />
+            <AppleIcon name="close" size={13} color={palette.inkMuted} />
           </TouchableOpacity>
         </View>
       </View>
     )
-  }, [theme, compact, stats, handlePlayEntry])
+  }, [rowHeight, compact, thumbSize, thumbRadius, palette.ink, palette.inkSub, palette.inkMuted, handlePlayEntry])
 
   return (
     <View style={styles.container}>
-      <View style={{ ...styles.toolbar, borderBottomColor: theme['c-border-background'] }}>
-        <TouchableOpacity
-          style={{ ...styles.chip, backgroundColor: theme['c-button-background'] }}
-          onPress={() => { handlePlayAll(false) }}
-          activeOpacity={0.65}
-        >
-          <Icon name="play" size={12} color={theme['c-button-font']} />
-          <Text size={12} color={theme['c-button-font']} style={styles.chipText}>播全部</Text>
-        </TouchableOpacity>
-        <TouchableOpacity
-          style={{ ...styles.chip, backgroundColor: theme['c-button-background'] }}
-          onPress={() => { handlePlayAll(true) }}
-          activeOpacity={0.65}
-        >
-          <Icon name="list-random" size={12} color={theme['c-button-font']} />
-          <Text size={12} color={theme['c-button-font']} style={styles.chipText}>随机</Text>
-        </TouchableOpacity>
-        <View style={styles.spacer} />
-        {history.length > 0
-          ? (
-            <TouchableOpacity
-              style={styles.clearBtn}
-              onPress={() => {
-                playQueueEngine.clearHistory()
-                toast('已清空全局播放历史')
-              }}
-              activeOpacity={0.6}
-            >
-              <Text size={11} color={theme['c-font-label']}>清空({history.length})</Text>
-            </TouchableOpacity>
-            )
-          : null}
+      <View style={[styles.headerRow, { paddingHorizontal: compact ? 16 : 20 }]}>
+        <Text size={compact ? 14 : 15} color={palette.ink} style={styles.heading}>历史记录</Text>
+        <View style={styles.headerActions}>
+          <TouchableOpacity
+            style={[styles.circleBtn, { backgroundColor: palette.pillBg }]}
+            activeOpacity={0.65}
+            onPress={() => { handlePlayAll(false) }}
+          >
+            <AppleIcon name="play" size={12.5} color={palette.ink} />
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={[styles.circleBtn, { backgroundColor: palette.pillBg }]}
+            activeOpacity={0.65}
+            onPress={() => { handlePlayAll(true) }}
+          >
+            <AppleIcon name="shuffle" size={13.5} color={palette.ink} />
+          </TouchableOpacity>
+          {history.length > 0
+            ? (
+              <TouchableOpacity
+                style={[styles.circleBtn, { backgroundColor: palette.pillBg }]}
+                activeOpacity={0.65}
+                onPress={() => { playQueueEngine.clearHistory() }}
+              >
+                <AppleIcon name="trash" size={13.5} color={palette.inkSub} />
+              </TouchableOpacity>
+              )
+            : null}
+        </View>
       </View>
 
-      <View style={{ ...styles.searchWrap, borderBottomColor: theme['c-border-background'] }}>
-        <Icon name="search-2" size={13} color={theme['c-font-label']} />
-        <TextInput
-          style={{ ...styles.searchInput, color: theme['c-font'] }}
-          placeholder="搜索播放历史（歌名 / 歌手）"
-          placeholderTextColor={theme['c-font-label']}
-          value={keyword}
-          onChangeText={setKeyword}
-        />
-        {keyword
-          ? (
-            <TouchableOpacity onPress={() => { setKeyword('') }} style={styles.clearSearchBtn}>
-              <Icon name="close" size={12} color={theme['c-font-label']} />
-            </TouchableOpacity>
-            )
-          : null}
+      <View style={[styles.searchOuter, { paddingHorizontal: compact ? 16 : 20 }]}>
+        <View style={[styles.searchBox, { backgroundColor: palette.pillBg }]}>
+          <AppleIcon name="search" size={13.5} color={palette.inkMuted} />
+          <TextInput
+            style={[styles.searchInput, { color: palette.ink }]}
+            placeholder="搜索"
+            placeholderTextColor={palette.inkMuted}
+            value={keyword}
+            onChangeText={setKeyword}
+            allowFontScaling={false}
+          />
+          {keyword
+            ? (
+              <TouchableOpacity onPress={() => { setKeyword('') }} style={styles.clearBtn}>
+                <AppleIcon name="close" size={12} color={palette.inkMuted} />
+              </TouchableOpacity>
+              )
+            : null}
+        </View>
       </View>
 
       {filtered.length === 0
         ? (
           <View style={styles.emptyBox}>
-            <Text size={13} color={theme['c-font-label']}>
-              {history.length === 0 ? '暂无全局播放历史' : '没有匹配的历史曲目'}
-            </Text>
+            <Text size={13.5} color={palette.inkMuted}>暂无历史记录</Text>
           </View>
           )
         : (
@@ -170,83 +179,96 @@ export default memo(({ compact = false }: { compact?: boolean }) => {
             data={filtered}
             keyExtractor={item => item.id}
             renderItem={renderItem}
-            initialNumToRender={20}
-            maxToRenderPerBatch={20}
+            showsVerticalScrollIndicator={false}
+            fadingEdgeLength={56}
+            contentContainerStyle={styles.listContent}
+            initialNumToRender={16}
+            maxToRenderPerBatch={16}
             windowSize={7}
-            removeClippedSubviews
           />
           )}
     </View>
   )
 })
 
-const styles = createStyle({
+const styles = StyleSheet.create({
   container: {
     flex: 1,
   },
-  toolbar: {
+  headerRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: 10,
-    paddingVertical: 7,
-    borderBottomWidth: 0.5,
-    gap: 8,
+    justifyContent: 'space-between',
+    paddingTop: 2,
+    paddingBottom: 6,
   },
-  spacer: {
-    flex: 1,
+  heading: {
+    fontWeight: '700',
+    letterSpacing: -0.2,
   },
-  chip: {
+  headerActions: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: 10,
-    paddingVertical: 5,
+    gap: 7,
+  },
+  circleBtn: {
+    width: 28,
+    height: 28,
     borderRadius: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  chipText: {
-    marginLeft: 5,
+  searchOuter: {
+    paddingBottom: 6,
   },
-  clearBtn: {
-    paddingHorizontal: 6,
-    paddingVertical: 4,
-  },
-  searchWrap: {
+  searchBox: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: 12,
-    paddingVertical: 4,
-    borderBottomWidth: 0.5,
+    height: 30,
+    borderRadius: 10,
+    paddingHorizontal: 10,
   },
   searchInput: {
     flex: 1,
-    fontSize: 13,
-    paddingVertical: 4,
-    paddingHorizontal: 8,
+    fontSize: 12.5,
+    paddingVertical: 0,
+    paddingHorizontal: 7,
   },
-  clearSearchBtn: {
-    padding: 6,
+  clearBtn: {
+    padding: 4,
+  },
+  listContent: {
+    paddingBottom: 14,
   },
   row: {
     flexDirection: 'row',
     alignItems: 'center',
-    minHeight: 48,
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderBottomWidth: 0.5,
   },
   rowMain: {
     flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
     minWidth: 0,
+    height: '100%',
   },
   infoBox: {
     flex: 1,
     minWidth: 0,
+    marginLeft: 10,
+    paddingRight: 4,
+  },
+  title: {
+    fontWeight: '600',
+  },
+  sub: {
+    marginTop: 1.5,
   },
   rowActions: {
     flexDirection: 'row',
     alignItems: 'center',
   },
-  actionBtn: {
-    minWidth: 32,
+  iconBtn: {
+    width: 30,
     height: 32,
     alignItems: 'center',
     justifyContent: 'center',

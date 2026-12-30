@@ -12,6 +12,7 @@ import IsShowBluetoothFullLyric from './IsShowBluetoothFullLyric'
 import IsFixedNotificationTitle from './IsFixedNotificationTitle'
 import IsShowVoiceTip from './IsShowVoiceTip'
 import Equalizer from './Equalizer'
+import VolumeLeveling from './VolumeLeveling'
 import IsShowNotificationImage from './IsShowNotificationImage'
 import IsShowLyricTranslation from './IsShowLyricTranslation'
 import IsShowLyricRoma from './IsShowLyricRoma'
@@ -39,6 +40,7 @@ export default memo(() => {
       <IsShowLyricRoma />
       <IsS2T />
       <Equalizer />
+      <VolumeLeveling />
       <MaxCache />
       <PlayHighQuality />
     </Section>

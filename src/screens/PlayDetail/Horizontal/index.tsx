@@ -1,14 +1,14 @@
-import { memo, useCallback, useEffect, useState } from 'react'
-import { AppState, type LayoutChangeEvent, StyleSheet, TouchableOpacity, View } from 'react-native'
+import { memo, useCallback, useEffect, useRef, useState } from 'react'
+import { Animated, AppState, Easing, type LayoutChangeEvent, StyleSheet, TouchableOpacity, View } from 'react-native'
 import { pop } from '@/navigation'
-import { Icon } from '@/components/common/Icon'
+import { AppleIcon } from '@/components/common/AppleIcon'
 import { QueuePanel } from '@/plugins/playQueue'
 import { NAV_SHEAR_NATIVE_IDS } from '@/config/constant'
 import commonState, { type InitState as CommonState } from '@/store/common/state'
 import { useStatusbarHeight } from '@/store/common/hook'
-import { useTheme } from '@/store/theme/hook'
 import { useWindowSize } from '@/utils/hooks'
 import { screenkeepAwake, screenUnkeepAwake } from '@/utils/nativeModules/utils'
+import { useApplePalette } from '../AppleMusic/AmbientBackdrop'
 import AppleLyricView from '../AppleMusic/AppleLyricView'
 import {
   AppleArtworkCard,
@@ -29,12 +29,13 @@ export default memo(({
   componentId: string
   onOpenMore: () => void
 }) => {
-  const theme = useTheme()
+  const palette = useApplePalette()
   const statusBarHeight = useStatusbarHeight()
   const windowSize = useWindowSize()
 
   const [rightPane, setRightPane] = useState<RightPaneMode>('lyrics')
   const [artBoxSize, setArtBoxSize] = useState({ width: 0, height: 0 })
+  const paneFade = useRef(new Animated.Value(1)).current
 
   useEffect(() => {
     screenkeepAwake()
@@ -58,6 +59,16 @@ export default memo(({
       screenUnkeepAwake()
     }
   }, [])
+
+  useEffect(() => {
+    paneFade.setValue(0.84)
+    Animated.timing(paneFade, {
+      toValue: 1,
+      duration: 180,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: true,
+    }).start()
+  }, [rightPane, paneFade])
 
   const handleBack = useCallback(() => {
     if (commonState.componentIds.playDetail) {
@@ -85,7 +96,7 @@ export default memo(({
   }, [])
 
   const coverSize = artBoxSize.width > 0 && artBoxSize.height > 0
-    ? Math.min(360, Math.floor(Math.min(artBoxSize.width - HORIZONTAL_INSET * 2, artBoxSize.height - 20)))
+    ? Math.min(350, Math.floor(Math.min(artBoxSize.width - HORIZONTAL_INSET * 2, artBoxSize.height - 16)))
     : 0
 
   return (
@@ -95,11 +106,11 @@ export default memo(({
         <View style={styles.leftTopBar} nativeID={NAV_SHEAR_NATIVE_IDS.playDetail_header}>
           <TouchableOpacity
             style={styles.backBtn}
-            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+            hitSlop={{ top: 10, bottom: 10, left: 10, right: 12 }}
             activeOpacity={0.55}
             onPress={handleBack}
           >
-            <Icon name="chevron-left" rawSize={20} color={theme['c-font-label']} style={styles.backIcon} />
+            <AppleIcon name="back" size={22} color={palette.inkSub} />
           </TouchableOpacity>
         </View>
 
@@ -126,7 +137,7 @@ export default memo(({
             <AppleBottomToolbar
               lyricsActive={rightPane === 'lyrics'}
               queueActive={rightPane === 'queue'}
-              horizontalInset={HORIZONTAL_INSET + 6}
+              horizontalInset={HORIZONTAL_INSET}
               onToggleLyrics={handleToggleLyrics}
               onToggleQueue={handleToggleQueue}
             />
@@ -134,15 +145,21 @@ export default memo(({
         </View>
       </View>
 
-      {/* Subtle inset vertical divider (never a stark harsh box border) */}
-      <View style={[styles.subtleDivider, { backgroundColor: theme['c-font'] }]} />
+      {/* Subtle inset vertical divider */}
+      <View style={[styles.subtleDivider, { backgroundColor: palette.hairline }]} />
 
-      {/* Right Pane (56%): Apple Music bold left-aligned Lyrics OR Queue/History/Smart Lists */}
-      <View style={styles.rightPane}>
+      {/* Right Pane (56%): GPU-blurred Lyrics OR Apple Music Queue */}
+      <Animated.View style={[styles.rightPane, { opacity: paneFade }]}>
         {rightPane === 'queue'
-          ? <QueuePanel initialTab="queue" compact={windowSize.width < 960} onClose={() => { setRightPane('lyrics') }} />
+          ? (
+            <QueuePanel
+              initialTab="queue"
+              embedded
+              compact={windowSize.width < 920}
+            />
+            )
           : <AppleLyricView />}
-      </View>
+      </Animated.View>
     </View>
   )
 })
@@ -161,16 +178,13 @@ const styles = StyleSheet.create({
     height: 36,
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: 14,
+    paddingHorizontal: 10,
   },
   backBtn: {
-    width: 36,
+    width: 38,
     height: 34,
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  backIcon: {
-    opacity: 0.68,
   },
   leftInner: {
     flex: 1,
@@ -185,7 +199,7 @@ const styles = StyleSheet.create({
     minHeight: 0,
     alignItems: 'center',
     justifyContent: 'center',
-    paddingVertical: 6,
+    paddingVertical: 4,
   },
   leftControls: {
     flexGrow: 0,
@@ -193,8 +207,7 @@ const styles = StyleSheet.create({
   },
   subtleDivider: {
     width: StyleSheet.hairlineWidth,
-    marginVertical: 28,
-    opacity: 0.1,
+    marginVertical: 26,
   },
   rightPane: {
     flex: 1,

@@ -29,6 +29,8 @@ const defaultSetting: LX.AppSetting = {
   'player.isHandleAudioFocus': true,
   'player.isEnableAudioGuard': true,
   'player.isEnableAudioOffload': false,
+  'player.isEnableVolumeLeveling': true,
+  'player.volumeLevelingMode': 'playlist',
   'player.isShowLyricTranslation': false,
   'player.isShowLyricRoma': false,
   'player.isShowNotificationImage': true,

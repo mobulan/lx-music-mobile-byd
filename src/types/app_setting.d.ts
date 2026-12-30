@@ -212,6 +212,16 @@ declare global {
       'player.isEnableAudioGuard': boolean
 
       /**
+       * 是否启用无损音量平衡 (EBU R128 / 完整歌曲响度均衡)
+       */
+      'player.isEnableVolumeLeveling': boolean
+
+      /**
+       * 音量平衡参考模式 ('playlist' 按播放列表完整歌曲自适应 | 'standard' 固定 -16 LUFS)
+       */
+      'player.volumeLevelingMode': 'playlist' | 'standard'
+
+      /**
        * 是否显示车机语音提示
        */
       'player.isShowVoiceTip': boolean
