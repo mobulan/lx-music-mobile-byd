@@ -1,4 +1,4 @@
-import { forwardRef, memo, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react'
+import { forwardRef, memo, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
   Animated,
   Easing,
@@ -18,20 +18,33 @@ import TimeoutExitEditModal, { type TimeoutExitEditModalType, useTimeInfo } from
 import SettingPopup, { type SettingPopupType } from '../components/SettingPopup'
 import { useIsPlay, usePlayerMusicInfo } from '@/store/player/hook'
 import { useSettingValue } from '@/store/setting/hook'
-import { collectMusic, playNext, playPrev, togglePlay, uncollectMusic } from '@/core/player/player'
+import { collectMusic, pause, playNext, playPrev, togglePlay, uncollectMusic } from '@/core/player/player'
 import { setPlaybackRate, updateMetaData } from '@/plugins/player'
 import { setPlaybackRate as setLyricPlaybackRate } from '@/core/lyric'
 import { updateSetting } from '@/core/common'
 import { getListMusics } from '@/utils/listManage'
-import { LIST_IDS, MUSIC_TOGGLE_MODE, MUSIC_TOGGLE_MODE_LIST } from '@/config/constant'
+import { LIST_IDS } from '@/config/constant'
 import { toast } from '@/utils/tools'
 import { navigations } from '@/navigation'
 import playerState from '@/store/player/state'
 import commonState from '@/store/common/state'
-import { useI18n } from '@/lang'
+import { useStatusbarHeight } from '@/store/common/hook'
 import { APPLE_ACCENT_RED, useApplePalette } from './AmbientBackdrop'
 import MarqueeText from './MarqueeText'
 import AppleProgressBar from './AppleProgressBar'
+import {
+  clearTrackSwitchGuard,
+  emitModeHud,
+  FOUR_PLAY_MODES,
+  getPlayModeMeta,
+  getRemainingTrackSwitchGuardMs,
+  getTrackSwitchDirection,
+  isTrackSwitchGuardActive,
+  type ModeHudPayload,
+  normalizePlayMode,
+  subscribeModeHud,
+  subscribeTrackSwitchGuard,
+} from './trackTransition'
 import {
   FAVORITE_POP_CURVE,
   interpolateKnot,
@@ -96,56 +109,93 @@ export const useIsCurrentLoved = () => {
   return { loved, toggleLove }
 }
 
+/**
+ * Suppresses transient TrackPlayer `isPlay: true -> false -> true` drops during track switching
+ * (steering-wheel RemoteNext/RemotePrevious, UI skip buttons, auto-advance) while preserving
+ * instant 0ms response on explicit user Pause/Stop.
+ */
+export const useSettledIsPlay = (): boolean => {
+  const isPlay = useIsPlay()
+  const [settled, setSettled] = useState(isPlay)
+  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const latestIsPlayRef = useRef(isPlay)
+  latestIsPlayRef.current = isPlay
+
+  const clearTimer = useCallback(() => {
+    if (timerRef.current) {
+      clearTimeout(timerRef.current)
+      timerRef.current = null
+    }
+  }, [])
+
+  useEffect(() => {
+    clearTimer()
+    if (isPlay) {
+      setSettled(true)
+      return
+    }
+    const remaining = getRemainingTrackSwitchGuardMs()
+    if (remaining > 0) {
+      timerRef.current = setTimeout(() => {
+        timerRef.current = null
+        if (!latestIsPlayRef.current) {
+          setSettled(false)
+        }
+      }, remaining + 40)
+    } else {
+      setSettled(false)
+    }
+    return clearTimer
+  }, [isPlay, clearTimer])
+
+  useEffect(() => {
+    return subscribeTrackSwitchGuard(() => {
+      if (!latestIsPlayRef.current && !isTrackSwitchGuardActive()) {
+        clearTimer()
+        setSettled(false)
+      }
+    })
+  }, [clearTimer])
+
+  return settled
+}
+
 export const usePlayModeToggle = () => {
-  const togglePlayMethod = useSettingValue('player.togglePlayMethod')
-  const t = useI18n()
+  const rawTogglePlayMethod = useSettingValue('player.togglePlayMethod')
+  const togglePlayMethod = normalizePlayMode(rawTogglePlayMethod)
+
+  useEffect(() => {
+    if (rawTogglePlayMethod !== togglePlayMethod) {
+      updateSetting({ 'player.togglePlayMethod': togglePlayMethod })
+    }
+  }, [rawTogglePlayMethod, togglePlayMethod])
 
   const toggleNextPlayMode = useCallback(() => {
-    let index = MUSIC_TOGGLE_MODE_LIST.indexOf(togglePlayMethod)
-    if (++index >= MUSIC_TOGGLE_MODE_LIST.length) index = 0
-    const mode = MUSIC_TOGGLE_MODE_LIST[index]
-    updateSetting({ 'player.togglePlayMethod': mode })
-    let modeName: 'play_list_loop' | 'play_list_random' | 'play_list_order' | 'play_single_loop' | 'play_single'
-    switch (mode) {
-      case MUSIC_TOGGLE_MODE.listLoop:
-        modeName = 'play_list_loop'
-        break
-      case MUSIC_TOGGLE_MODE.random:
-        modeName = 'play_list_random'
-        break
-      case MUSIC_TOGGLE_MODE.list:
-        modeName = 'play_list_order'
-        break
-      case MUSIC_TOGGLE_MODE.singleLoop:
-        modeName = 'play_single_loop'
-        break
-      default:
-        modeName = 'play_single'
-        break
-    }
-    toast(t(modeName))
-  }, [togglePlayMethod, t])
-
-  const modeIcon = useMemo<AppleIconName>(() => {
-    switch (togglePlayMethod) {
-      case MUSIC_TOGGLE_MODE.listLoop:
-        return 'repeat'
-      case MUSIC_TOGGLE_MODE.random:
-        return 'shuffle'
-      case MUSIC_TOGGLE_MODE.list:
-        return 'order'
-      case MUSIC_TOGGLE_MODE.singleLoop:
-        return 'repeat-one'
-      default:
-        return 'single-stop'
-    }
+    const idx = FOUR_PLAY_MODES.indexOf(togglePlayMethod)
+    const nextMode = FOUR_PLAY_MODES[(idx + 1) % FOUR_PLAY_MODES.length]
+    updateSetting({ 'player.togglePlayMethod': nextMode })
+    const meta = getPlayModeMeta(nextMode)
+    emitModeHud(meta.icon, meta.label)
   }, [togglePlayMethod])
 
-  return { modeIcon, toggleNextPlayMode, togglePlayMethod }
+  const modeMeta = useMemo(() => getPlayModeMeta(togglePlayMethod), [togglePlayMethod])
+
+  return {
+    modeIcon: modeMeta.icon,
+    modeLabel: modeMeta.label,
+    toggleNextPlayMode,
+    togglePlayMethod,
+  }
+}
+
+interface CoverSnapshot {
+  id: string | null
+  pic: string | null
 }
 
 /**
- * Asymmetric Apple Music cover card:
+ * Asymmetric Apple Music cover card + smooth left/right track-switch slide:
+ * - Track switch (steering-wheel or UI next/prev): slides outgoing cover left/right and brings incoming cover in cleanly (NO fake pause shrink!)
  * - Pause: critically damped 1.0 -> 0.7308x (633ms, zero bounce)
  * - Resume: underdamped spring 0.7308 -> 1.0296x (@350ms) -> 0.9961x -> 1.000x (633ms)
  */
@@ -160,18 +210,42 @@ export const AppleArtworkCard = memo(({
 }) => {
   const palette = useApplePalette()
   const musicInfo = usePlayerMusicInfo()
-  const isPlay = useIsPlay()
+  const settledIsPlay = useSettledIsPlay()
 
-  const [animMode, setAnimMode] = useState<'pause' | 'resume'>(isPlay ? 'resume' : 'pause')
+  const [animMode, setAnimMode] = useState<'pause' | 'resume'>(settledIsPlay ? 'resume' : 'pause')
   const pauseClock = useRef(new Animated.Value(PAUSE_COVER_CURVE.durationMs)).current
   const resumeClock = useRef(new Animated.Value(RESUME_COVER_CURVE.durationMs)).current
-  const prevPlayRef = useRef(isPlay)
+  const prevPlayRef = useRef(settledIsPlay)
+
+  const [coverState, setCoverState] = useState<{
+    current: CoverSnapshot
+    outgoing: CoverSnapshot | null
+    dir: 1 | -1
+    token: number
+  }>({
+    current: { id: musicInfo.id, pic: musicInfo.pic ?? null },
+    outgoing: null,
+    dir: 1,
+    token: 0,
+  })
+  const currentCoverRef = useRef<CoverSnapshot>({ id: musicInfo.id, pic: musicInfo.pic ?? null })
+  const slideAnim = useRef(new Animated.Value(1)).current
+  const slideTokenRef = useRef(0)
+  const mountedRef = useRef(true)
 
   useEffect(() => {
-    if (prevPlayRef.current === isPlay) return
-    prevPlayRef.current = isPlay
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+      slideAnim.stopAnimation()
+    }
+  }, [slideAnim])
 
-    if (isPlay) {
+  useEffect(() => {
+    if (prevPlayRef.current === settledIsPlay) return
+    prevPlayRef.current = settledIsPlay
+
+    if (settledIsPlay) {
       pauseClock.stopAnimation()
       resumeClock.setValue(0)
       setAnimMode('resume')
@@ -184,7 +258,55 @@ export const AppleArtworkCard = memo(({
       const anim = runKnotClock(pauseClock, PAUSE_COVER_CURVE.durationMs)
       return () => { anim.stop() }
     }
-  }, [isPlay, pauseClock, resumeClock])
+  }, [settledIsPlay, pauseClock, resumeClock])
+
+  useEffect(() => {
+    const prev = currentCoverRef.current
+    const normPic = musicInfo.pic ?? null
+    if (musicInfo.id === prev.id) {
+      if (normPic !== prev.pic) {
+        const updated: CoverSnapshot = { id: musicInfo.id, pic: normPic }
+        currentCoverRef.current = updated
+        setCoverState(s => ({ ...s, current: updated }))
+      }
+      return
+    }
+
+    const nextSnap: CoverSnapshot = { id: musicInfo.id, pic: normPic }
+    currentCoverRef.current = nextSnap
+
+    if (!prev.id || !musicInfo.id) {
+      slideTokenRef.current += 1
+      setCoverState({ current: nextSnap, outgoing: null, dir: 1, token: 0 })
+      slideAnim.stopAnimation()
+      slideAnim.setValue(1)
+      return
+    }
+
+    const dir = getTrackSwitchDirection()
+    const tok = ++slideTokenRef.current
+    setCoverState({ current: nextSnap, outgoing: prev, dir, token: tok })
+  }, [musicInfo.id, musicInfo.pic, slideAnim])
+
+  // Start slide synchronously after coverState commits so slideDir & outgoingCover are already mounted (zero 1-frame flash)
+  useLayoutEffect(() => {
+    if (coverState.token === 0 || !coverState.outgoing) return
+    const tok = coverState.token
+    slideAnim.stopAnimation()
+    slideAnim.setValue(0)
+    const anim = Animated.timing(slideAnim, {
+      toValue: 1,
+      duration: 320,
+      easing: Easing.bezier(0.22, 1, 0.36, 1),
+      useNativeDriver: true,
+    })
+    anim.start(({ finished }) => {
+      if (finished && mountedRef.current && slideTokenRef.current === tok) {
+        setCoverState(s => (s.token === tok ? { ...s, outgoing: null } : s))
+      }
+    })
+    return () => { anim.stop() }
+  }, [coverState.token, coverState.outgoing, slideAnim])
 
   const coverScale = useMemo(
     () => (animMode === 'resume'
@@ -193,11 +315,58 @@ export const AppleArtworkCard = memo(({
     [animMode, pauseClock, resumeClock],
   )
 
+  const slideDist = Math.max(48, Math.round(size * 0.46))
+  const slideDir = coverState.dir
+
+  const incomingTranslateX = useMemo(
+    () => slideAnim.interpolate({
+      inputRange: [0, 1],
+      outputRange: [slideDir * slideDist, 0],
+    }),
+    [slideAnim, slideDir, slideDist],
+  )
+  const incomingOpacity = useMemo(
+    () => slideAnim.interpolate({
+      inputRange: [0, 0.35, 1],
+      outputRange: [0.15, 0.85, 1],
+    }),
+    [slideAnim],
+  )
+  const incomingScale = useMemo(
+    () => slideAnim.interpolate({
+      inputRange: [0, 1],
+      outputRange: [0.92, 1],
+    }),
+    [slideAnim],
+  )
+
+  const outgoingTranslateX = useMemo(
+    () => slideAnim.interpolate({
+      inputRange: [0, 1],
+      outputRange: [0, -slideDir * slideDist],
+    }),
+    [slideAnim, slideDir, slideDist],
+  )
+  const outgoingOpacity = useMemo(
+    () => slideAnim.interpolate({
+      inputRange: [0, 0.75, 1],
+      outputRange: [1, 0.12, 0],
+    }),
+    [slideAnim],
+  )
+  const outgoingScale = useMemo(
+    () => slideAnim.interpolate({
+      inputRange: [0, 1],
+      outputRange: [1, 0.90],
+    }),
+    [slideAnim],
+  )
+
   const radius = Math.min(18, Math.max(10, Math.round(size * 0.056)))
   const surfaceBg = palette.isDark ? 'rgba(255,255,255,0.08)' : 'rgba(21,24,31,0.07)'
 
-  const inner = (
-    <Animated.View
+  const renderFace = (snap: CoverSnapshot, faceNativeID?: string) => (
+    <View
       style={[
         styles.artShadow,
         {
@@ -205,19 +374,19 @@ export const AppleArtworkCard = memo(({
           height: size,
           borderRadius: radius,
           backgroundColor: surfaceBg,
-          elevation: isPlay ? 14 : 4,
-          transform: [{ scale: coverScale }],
+          elevation: settledIsPlay ? 14 : 4,
         },
       ]}
     >
       <View
         style={[styles.artClip, { borderRadius: radius }]}
-        nativeID={nativeID}
+        nativeID={faceNativeID}
       >
-        {musicInfo.pic
+        {snap.pic
           ? (
             <Image
-              url={musicInfo.pic}
+              key={snap.pic}
+              url={snap.pic}
               resizeMode="cover"
               style={styles.artImage}
             />
@@ -228,6 +397,53 @@ export const AppleArtworkCard = memo(({
             </View>
             )}
       </View>
+    </View>
+  )
+
+  const inner = (
+    <Animated.View
+      style={[
+        styles.artStage,
+        {
+          width: size,
+          height: size,
+          transform: [{ scale: coverScale }],
+        },
+      ]}
+    >
+      {coverState.outgoing
+        ? (
+          <Animated.View
+            pointerEvents="none"
+            style={[
+              styles.artSlideLayer,
+              {
+                opacity: outgoingOpacity,
+                transform: [
+                  { translateX: outgoingTranslateX },
+                  { scale: outgoingScale },
+                ],
+              },
+            ]}
+          >
+            {renderFace(coverState.outgoing)}
+          </Animated.View>
+          )
+        : null}
+      <Animated.View
+        style={[
+          styles.artSlideLayer,
+          {
+            opacity: incomingOpacity,
+            transform: [
+              { translateX: incomingTranslateX },
+              { scale: incomingScale },
+            ],
+          },
+        ]}
+      >
+        {renderFace(coverState.current, nativeID)}
+      </Animated.View>
     </Animated.View>
   )
 
@@ -625,7 +841,7 @@ export const AppleTransportRow = memo(({
   onUserInteract?: () => void
 }) => {
   const palette = useApplePalette()
-  const isPlay = useIsPlay()
+  const isPlay = useSettledIsPlay()
   const skipSize = compact ? 34 : 38
   const playSize = compact ? 32 : 36
 
@@ -636,8 +852,14 @@ export const AppleTransportRow = memo(({
 
   const handleToggle = useCallback(() => {
     onUserInteract?.()
-    togglePlay()
-  }, [onUserInteract])
+    // When button shows Pause (including during track-switch handoff window), cancel pending load and pause immediately
+    if (isPlay || playerState.isPlay) {
+      clearTrackSwitchGuard()
+      void pause()
+    } else {
+      togglePlay()
+    }
+  }, [onUserInteract, isPlay])
 
   const handleNext = useCallback(() => {
     onUserInteract?.()
@@ -684,35 +906,54 @@ const ToolbarCircleBtn = memo(({
   size,
   circleSize,
   active,
-  showDot,
   activeBg,
-  inactiveBg,
+  haloColor,
   activeColor,
   inactiveColor,
-  dotColor,
+  pulseKey,
   onPress,
 }: {
   icon: AppleIconName
   size: number
   circleSize: number
   active: boolean
-  showDot?: boolean
   activeBg: string
-  inactiveBg: string
+  haloColor: string
   activeColor: string
   inactiveColor: string
-  dotColor: string
+  pulseKey?: string
   onPress: () => void
 }) => {
   const scale = useRef(new Animated.Value(1)).current
+  const haloOpacity = useRef(new Animated.Value(0)).current
+  const prevPulseRef = useRef(pulseKey)
+
+  useEffect(() => {
+    if (!pulseKey || prevPulseRef.current === pulseKey) return
+    prevPulseRef.current = pulseKey
+    scale.stopAnimation()
+    scale.setValue(0.82)
+    Animated.spring(scale, {
+      toValue: 1,
+      tension: 260,
+      friction: 15,
+      useNativeDriver: true,
+    }).start()
+  }, [pulseKey, scale])
 
   const handleIn = useCallback(() => {
-    Animated.timing(scale, { toValue: 0.88, duration: 80, useNativeDriver: true }).start()
-  }, [scale])
+    Animated.parallel([
+      Animated.timing(scale, { toValue: 0.86, duration: 80, useNativeDriver: true }),
+      Animated.timing(haloOpacity, { toValue: 1, duration: 80, useNativeDriver: true }),
+    ]).start()
+  }, [scale, haloOpacity])
 
   const handleOut = useCallback(() => {
-    Animated.spring(scale, { toValue: 1, tension: 260, friction: 18, useNativeDriver: true }).start()
-  }, [scale])
+    Animated.parallel([
+      Animated.spring(scale, { toValue: 1, tension: 260, friction: 18, useNativeDriver: true }),
+      Animated.timing(haloOpacity, { toValue: 0, duration: 190, useNativeDriver: true }),
+    ]).start()
+  }, [scale, haloOpacity])
 
   return (
     <Pressable
@@ -722,6 +963,24 @@ const ToolbarCircleBtn = memo(({
       onPressOut={handleOut}
       onPress={onPress}
     >
+      {!active
+        ? (
+          <Animated.View
+            pointerEvents="none"
+            style={[
+              styles.bottomCircleBtn,
+              styles.toolbarHalo,
+              {
+                width: circleSize,
+                height: circleSize,
+                borderRadius: circleSize / 2,
+                backgroundColor: haloColor,
+                opacity: haloOpacity,
+              },
+            ]}
+          />
+          )
+        : null}
       <Animated.View
         style={[
           styles.bottomCircleBtn,
@@ -729,7 +988,7 @@ const ToolbarCircleBtn = memo(({
             width: circleSize,
             height: circleSize,
             borderRadius: circleSize / 2,
-            backgroundColor: active ? activeBg : inactiveBg,
+            backgroundColor: active ? activeBg : 'transparent',
             transform: [{ scale }],
           },
         ]}
@@ -740,9 +999,6 @@ const ToolbarCircleBtn = memo(({
           color={active ? activeColor : inactiveColor}
         />
       </Animated.View>
-      {showDot
-        ? <View style={[styles.modeActiveDot, { backgroundColor: dotColor }]} />
-        : null}
     </Pressable>
   )
 })
@@ -766,10 +1022,9 @@ export const AppleBottomToolbar = memo(({
 }) => {
   const palette = useApplePalette()
   const { modeIcon, toggleNextPlayMode, togglePlayMethod } = usePlayModeToggle()
-  const isSpecialMode = togglePlayMethod === MUSIC_TOGGLE_MODE.random || togglePlayMethod === MUSIC_TOGGLE_MODE.singleLoop
 
   const circleSize = compact ? 36 : 40
-  const iconSize = compact ? 19.5 : 22
+  const iconSize = compact ? 20 : 22
 
   const handleLyrics = useCallback(() => {
     onUserInteract?.()
@@ -794,10 +1049,9 @@ export const AppleBottomToolbar = memo(({
         circleSize={circleSize}
         active={lyricsActive}
         activeBg={palette.pillActiveBg}
-        inactiveBg={palette.pillSubtleBg}
+        haloColor={palette.halo}
         activeColor={palette.pillActiveInk}
         inactiveColor={palette.inkSub}
-        dotColor={palette.ink}
         onPress={handleLyrics}
       />
 
@@ -806,12 +1060,11 @@ export const AppleBottomToolbar = memo(({
         size={iconSize}
         circleSize={circleSize}
         active={false}
-        showDot={isSpecialMode}
         activeBg={palette.pillActiveBg}
-        inactiveBg={palette.pillSubtleBg}
+        haloColor={palette.halo}
         activeColor={palette.pillActiveInk}
-        inactiveColor={isSpecialMode ? palette.ink : palette.inkSub}
-        dotColor={palette.ink}
+        inactiveColor={palette.inkSub}
+        pulseKey={togglePlayMethod}
         onPress={handleMode}
       />
 
@@ -821,12 +1074,100 @@ export const AppleBottomToolbar = memo(({
         circleSize={circleSize}
         active={queueActive}
         activeBg={palette.pillActiveBg}
-        inactiveBg={palette.pillSubtleBg}
+        haloColor={palette.halo}
         activeColor={palette.pillActiveInk}
         inactiveColor={palette.inkSub}
-        dotColor={palette.ink}
         onPress={handleQueue}
       />
+    </View>
+  )
+})
+
+/**
+ * Floating translucent Apple Liquid Glass HUD pill for unmistakable play-mode
+ * switch confirmation inside PlayDetail (never clipped by BYD bottom climate bar).
+ */
+export const AppleModeToast = memo(() => {
+  const palette = useApplePalette()
+  const statusBarHeight = useStatusbarHeight()
+  const [payload, setPayload] = useState<ModeHudPayload | null>(null)
+  const opacity = useRef(new Animated.Value(0)).current
+  const translateY = useRef(new Animated.Value(-8)).current
+  const scale = useRef(new Animated.Value(0.94)).current
+  const hideTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const latestIdRef = useRef(0)
+
+  useEffect(() => {
+    const clearTimer = () => {
+      if (hideTimerRef.current) {
+        clearTimeout(hideTimerRef.current)
+        hideTimerRef.current = null
+      }
+    }
+    const unsub = subscribeModeHud((next) => {
+      clearTimer()
+      latestIdRef.current = next.id
+      setPayload(next)
+
+      opacity.stopAnimation()
+      translateY.stopAnimation()
+      scale.stopAnimation()
+      opacity.setValue(0)
+      translateY.setValue(-8)
+      scale.setValue(0.94)
+
+      Animated.parallel([
+        Animated.timing(opacity, { toValue: 1, duration: 150, easing: Easing.out(Easing.cubic), useNativeDriver: true }),
+        Animated.spring(translateY, { toValue: 0, tension: 220, friction: 20, useNativeDriver: true }),
+        Animated.spring(scale, { toValue: 1, tension: 240, friction: 20, useNativeDriver: true }),
+      ]).start()
+
+      hideTimerRef.current = setTimeout(() => {
+        hideTimerRef.current = null
+        if (latestIdRef.current !== next.id) return
+        Animated.parallel([
+          Animated.timing(opacity, { toValue: 0, duration: 220, easing: Easing.in(Easing.quad), useNativeDriver: true }),
+          Animated.timing(translateY, { toValue: -6, duration: 220, easing: Easing.in(Easing.quad), useNativeDriver: true }),
+        ]).start(({ finished }) => {
+          if (finished && latestIdRef.current === next.id) {
+            setPayload(null)
+          }
+        })
+      }, 1350)
+    })
+
+    return () => {
+      latestIdRef.current = -1
+      clearTimer()
+      opacity.stopAnimation()
+      translateY.stopAnimation()
+      scale.stopAnimation()
+      unsub()
+    }
+  }, [opacity, translateY, scale])
+
+  if (!payload) return null
+
+  const topOffset = Math.max(statusBarHeight, 34) + 10
+
+  return (
+    <View pointerEvents="none" style={[styles.modeHudHost, { top: topOffset }]}>
+      <Animated.View
+        style={[
+          styles.modeHudPill,
+          {
+            backgroundColor: palette.glassBg,
+            borderColor: palette.glassBorder,
+            opacity,
+            transform: [{ translateY }, { scale }],
+          },
+        ]}
+      >
+        <AppleIcon name={payload.icon} size={17} color={palette.ink} />
+        <Text size={12} color={palette.ink} style={styles.modeHudText}>
+          {payload.label}
+        </Text>
+      </Animated.View>
     </View>
   )
 })
@@ -1239,6 +1580,20 @@ export const AppleMoreMenu = memo(forwardRef<AppleMoreMenuType, AppleMoreMenuPro
 }))
 
 const styles = StyleSheet.create({
+  artStage: {
+    position: 'relative',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  artSlideLayer: {
+    position: 'absolute',
+    left: 0,
+    top: 0,
+    right: 0,
+    bottom: 0,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   artShadow: {
     alignItems: 'center',
     justifyContent: 'center',
@@ -1356,20 +1711,36 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  toolbarHalo: {
+    position: 'absolute',
+  },
   bottomCircleBtn: {
     alignItems: 'center',
     justifyContent: 'center',
   },
-  modeActiveDot: {
+  modeHudHost: {
     position: 'absolute',
-    bottom: -1,
-    width: 4,
-    height: 4,
-    borderRadius: 2,
+    left: 0,
+    right: 0,
+    alignItems: 'center',
+    zIndex: 30,
+  },
+  modeHudPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: 16,
+    paddingVertical: 9,
+    borderRadius: 20,
+    borderWidth: 1,
+    elevation: 12,
+  },
+  modeHudText: {
+    fontWeight: '600',
   },
   popoverBackdrop: {
     flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.40)',
+    backgroundColor: 'rgba(0,0,0,0.22)',
   },
   popoverAlignVertical: {
     justifyContent: 'flex-end',

@@ -20,6 +20,7 @@ import {
   removeTempPlayList,
 } from '@/core/player/tempPlayList'
 import { playQueueEngine, type QueueItem } from '@/plugins/playQueue'
+import { clearTrackSwitchGuard, markTrackSwitch } from '@/screens/PlayDetail/AppleMusic/trackTransition'
 import { getMusicUrl, getPicPath, getLyricInfo } from '@/core/music'
 import { requestMsg } from '@/utils/message'
 import { getRandom } from '@/utils/common'
@@ -133,16 +134,21 @@ const getMusicPlayUrl = async(musicInfo: LX.Music.MusicInfo | LX.Download.ListIt
   })
 }
 
-export const setMusicUrl = (musicInfo: LX.Music.MusicInfo | LX.Download.ListItem, isRefresh?: boolean) => {
+let playSeq = 0
+
+export const setMusicUrl = (musicInfo: LX.Music.MusicInfo | LX.Download.ListItem, isRefresh?: boolean, expectedSeq?: number) => {
   // addLoadTimeout()
+  if (expectedSeq != null && expectedSeq !== playSeq) return
   if (!diffCurrentMusicInfo(musicInfo)) return
   if (cancelDelayRetry) cancelDelayRetry()
   global.lx.gettingUrlId = createGettingUrlId(musicInfo)
   void getMusicPlayUrl(musicInfo, isRefresh).then((url) => {
     if (!url) return
+    if (expectedSeq != null && expectedSeq !== playSeq) return
     setResource(musicInfo, url, playerState.progress.nowPlayTime)
   }).catch((err: any) => {
     console.log(err)
+    if (expectedSeq != null && expectedSeq !== playSeq) return
     setStatusText(err.message as string)
     global.app_event.error()
     addDelayNextTimeout()
@@ -197,8 +203,9 @@ const handleRestorePlay = async(restorePlayInfo: LX.Player.SavedPlayInfo) => {
 }
 
 
-const debouncePlay = debounceBackgroundTimer((musicInfo: LX.Player.PlayMusic) => {
-  setMusicUrl(musicInfo)
+const debouncePlay = debounceBackgroundTimer((musicInfo: LX.Player.PlayMusic, seq: number) => {
+  if (seq !== playSeq) return
+  setMusicUrl(musicInfo, false, seq)
 
   void getPicPath({ musicInfo, listId: playerState.playMusicInfo.listId }).then((url: string) => {
     if (
@@ -254,16 +261,19 @@ const handlePlay = async() => {
 
   if (!musicInfo) return
 
+  const seq = ++playSeq
   await setStop()
   global.app_event.pause()
 
   clearDelayNextTimeout()
   clearLoadTimeout()
 
-  debouncePlay(musicInfo)
+  if (seq !== playSeq) return
+  debouncePlay(musicInfo, seq)
 }
 
 const playFromQueueItem = async(item: QueueItem) => {
+  markTrackSwitch(1, true)
   setPlayListId(item.listId)
   const sourceList = await getListMusics(item.listId).catch(() => getList(item.listId))
   const inSourceList = sourceList.some(m => m.id === item.musicInfo.id)
@@ -311,6 +321,7 @@ export const playListById = async(listId: string, id: string) => {
   if (global.lx.restorePlayInfo) {
     playQueueEngine.syncRestoredTrack(listId, list, idx)
   } else {
+    markTrackSwitch(1)
     playQueueEngine.planFromList(listId, list, idx)
   }
   setPlayMusicInfo(listId, musicInfo)
@@ -332,6 +343,7 @@ export const playList = async(listId: string, index: number) => {
   if (global.lx.restorePlayInfo) {
     playQueueEngine.syncRestoredTrack(listId, list, index)
   } else {
+    markTrackSwitch(1)
     playQueueEngine.planFromList(listId, list, index)
   }
   setPlayMusicInfo(listId, list[index])
@@ -465,10 +477,15 @@ const handlePlayNext = async(playMusicInfo: LX.Player.PlayMusicInfo) => {
 export const playNext = async(isAutoToggle = false): Promise<void> => {
   if (playQueueEngine.getSnapshot().queue.length > 0) {
     const nextItem = playQueueEngine.advanceNext(settingState.setting['player.togglePlayMethod'], isAutoToggle)
-    if (!nextItem) return
+    if (!nextItem) {
+      clearTrackSwitchGuard()
+      return
+    }
+    markTrackSwitch(1)
     await playFromQueueItem(nextItem)
     return
   }
+  markTrackSwitch(1)
 
   if (playerState.tempPlayList.length) { // 如果稍后播放列表存在歌曲则直接播放改列表的歌曲
     const playMusicInfo = playerState.tempPlayList[0]
@@ -571,10 +588,15 @@ export const playNext = async(isAutoToggle = false): Promise<void> => {
 export const playPrev = async(isAutoToggle = false): Promise<void> => {
   if (playQueueEngine.getSnapshot().queue.length > 0) {
     const prevItem = playQueueEngine.stepPrev(settingState.setting['player.togglePlayMethod'], isAutoToggle)
-    if (!prevItem) return
+    if (!prevItem) {
+      clearTrackSwitchGuard()
+      return
+    }
+    markTrackSwitch(-1)
     await playFromQueueItem(prevItem)
     return
   }
+  markTrackSwitch(-1)
 
   const playMusicInfo = playerState.playMusicInfo
   if (playMusicInfo.musicInfo == null) return handleToggleStop()
@@ -665,7 +687,10 @@ export const playPrev = async(isAutoToggle = false): Promise<void> => {
 export const play = () => {
   if (playerState.playMusicInfo.musicInfo == null) return
   if (isEmpty()) {
-    if (createGettingUrlId(playerState.playMusicInfo.musicInfo) != global.lx.gettingUrlId) setMusicUrl(playerState.playMusicInfo.musicInfo)
+    const seq = ++playSeq
+    if (createGettingUrlId(playerState.playMusicInfo.musicInfo) != global.lx.gettingUrlId) {
+      setMusicUrl(playerState.playMusicInfo.musicInfo, false, seq)
+    }
     return
   }
   void setPlay()
@@ -675,6 +700,8 @@ export const play = () => {
  * 暂停播放
  */
 export const pause = async() => {
+  ++playSeq
+  clearTrackSwitchGuard()
   await setPause()
 }
 
@@ -682,6 +709,8 @@ export const pause = async() => {
  * 停止播放
  */
 export const stop = async() => {
+  ++playSeq
+  clearTrackSwitchGuard()
   await setStop()
   setTimeout(() => {
     global.app_event.stop()

@@ -1,4 +1,5 @@
 import { clearPlayedList } from '@/core/player/playedList'
+import { updateSetting } from '@/core/common'
 import { pause, playNext } from '@/core/player/player'
 import { setStatusText, setIsPlay } from '@/core/player/playStatus'
 // import { resetPlayerMusicInfo } from '@/core/player/playInfo'
@@ -10,6 +11,10 @@ import settingState from '@/store/setting/state'
 
 
 export default async(setting: LX.AppSetting) => {
+  // Auto-migrate legacy 'none' ("禁用歌曲切换") mode to standard 'listLoop'
+  if (setting['player.togglePlayMethod'] === 'none') {
+    updateSetting({ 'player.togglePlayMethod': 'listLoop' })
+  }
   let lastRecordedTrackKey = ''
   const setPlayStatus = () => {
     setIsPlay(true)

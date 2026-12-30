@@ -443,19 +443,30 @@ class PlayQueueEngine {
       regularItems = fisherYatesShuffle(regularItems)
       this.isShuffled = true
     } else {
+      if (!this.isShuffled) return
       let curOrigin = -1
       for (let i = this.currentIndex; i >= 0; i--) {
-        if (this.queue[i].originOrder >= 0) {
-          curOrigin = this.queue[i].originOrder
+        const ord = this.queue[i].originOrder
+        if (typeof ord === 'number' && Number.isFinite(ord) && ord >= 0) {
+          curOrigin = ord
           break
         }
       }
-      regularItems.sort((a, b) => {
-        const aAfter = a.originOrder > curOrigin ? 0 : 1
-        const bAfter = b.originOrder > curOrigin ? 0 : 1
+      const indexed = regularItems.map((item, idx) => ({
+        item,
+        ord: typeof item.originOrder === 'number' && Number.isFinite(item.originOrder) && item.originOrder >= 0
+          ? item.originOrder
+          : idx,
+        idx,
+      }))
+      indexed.sort((a, b) => {
+        const aAfter = a.ord > curOrigin ? 0 : 1
+        const bAfter = b.ord > curOrigin ? 0 : 1
         if (aAfter !== bAfter) return aAfter - bAfter
-        return a.originOrder - b.originOrder
+        if (a.ord !== b.ord) return a.ord - b.ord
+        return a.idx - b.idx
       })
+      regularItems = indexed.map(x => x.item)
       this.isShuffled = false
     }
 

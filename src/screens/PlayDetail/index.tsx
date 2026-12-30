@@ -7,7 +7,7 @@ import Horizontal from './Horizontal'
 import SizeView from '@/components/SizeView'
 import StatusBar from '@/components/common/StatusBar'
 import AmbientBackdrop from './AppleMusic/AmbientBackdrop'
-import { AppleMoreMenu, type AppleMoreMenuType, type MoreMenuAnchor } from './AppleMusic/AppleControls'
+import { AppleModeToast, AppleMoreMenu, type AppleMoreMenuType, type MoreMenuAnchor } from './AppleMusic/AppleControls'
 import { removeComponentId, setComponentId } from '@/core/common'
 import { COMPONENT_IDS } from '@/config/constant'
 
@@ -38,6 +38,7 @@ export default ({ componentId }: { componentId: string }) => {
           ? <Horizontal componentId={componentId} onOpenMore={handleOpenMore} />
           : <Vertical componentId={componentId} onOpenMore={handleOpenMore} moreMenuOpen={moreMenuOpen} />
       }
+      <AppleModeToast />
       <AppleMoreMenu
         ref={moreMenuRef}
         direction={isHorizontalMode ? 'horizontal' : 'vertical'}

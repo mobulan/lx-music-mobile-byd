@@ -15,6 +15,11 @@
 
 -keep class org.jaudiotagger.tag.** { *; }
 -keep class cn.toside.music.mobile.utils.BlurBoxViewManager { *; }
+-keep class cn.toside.music.mobile.utils.FeatherGradientViewManager { *; }
+-keep class cn.toside.music.mobile.utils.FeatherGradientViewManager$** { *; }
+-keep class cn.toside.music.mobile.utils.AppleLyricTextView { *; }
+-keep class cn.toside.music.mobile.utils.AppleLyricTextViewManager { *; }
+-keep class cn.toside.music.mobile.utils.AppleLyricTextViewManager$** { *; }
 -keep class cn.toside.music.mobile.loudness.** { *; }
 -keep class com.guichaguri.trackplayer.dsp.** { *; }
 

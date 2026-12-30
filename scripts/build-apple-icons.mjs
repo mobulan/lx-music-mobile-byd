@@ -422,7 +422,7 @@ const GLYPHS = [
   },
   {
     name: 'heart',
-    contours: () => heartOutlineContours(2.35),
+    contours: () => heartOutlineContours(1.80),
   },
   {
     name: 'more',

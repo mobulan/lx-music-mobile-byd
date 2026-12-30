@@ -4,13 +4,13 @@ import {
   AppState,
   Easing,
   type LayoutChangeEvent,
-  Pressable,
   StyleSheet,
   TouchableOpacity,
   View,
 } from 'react-native'
 import { pop } from '@/navigation'
 import { AppleIcon } from '@/components/common/AppleIcon'
+import { FeatherGradient } from '@/components/common/FeatherGradient'
 import { QueuePanel } from '@/plugins/playQueue'
 import { useStatusbarHeight } from '@/store/common/hook'
 import commonState, { type InitState as CommonState } from '@/store/common/state'
@@ -50,6 +50,7 @@ export default memo(({
   const [dockHidden, setDockHidden] = useState(false)
 
   const isLyricsRef = useRef(false)
+  const hasLyricsRef = useRef(true)
   const dockHiddenRef = useRef(false)
   const dockHeightRef = useRef(140)
   const isScrubbingRef = useRef(false)
@@ -69,19 +70,19 @@ export default memo(({
   }, [])
 
   const hideDock = useCallback(() => {
-    if (!isLyricsRef.current || dockHiddenRef.current || isScrubbingRef.current || moreMenuOpenRef.current) return
+    if (!isLyricsRef.current || !hasLyricsRef.current || dockHiddenRef.current || isScrubbingRef.current || moreMenuOpenRef.current) return
     dockHiddenRef.current = true
     setDockHidden(true)
     Animated.parallel([
       Animated.timing(dockTranslateY, {
-        toValue: dockHeightRef.current + 28,
-        duration: 210,
+        toValue: dockHeightRef.current + 74,
+        duration: 240,
         easing: Easing.out(Easing.cubic),
         useNativeDriver: true,
       }),
       Animated.timing(dockOpacity, {
         toValue: 0,
-        duration: 185,
+        duration: 210,
         easing: Easing.out(Easing.cubic),
         useNativeDriver: true,
       }),
@@ -90,7 +91,7 @@ export default memo(({
 
   const scheduleDockHide = useCallback(() => {
     clearIdleTimer()
-    if (!isLyricsRef.current || isScrubbingRef.current || moreMenuOpenRef.current) return
+    if (!isLyricsRef.current || !hasLyricsRef.current || isScrubbingRef.current || moreMenuOpenRef.current) return
     idleTimerRef.current = setTimeout(() => {
       idleTimerRef.current = null
       hideDock()
@@ -147,15 +148,26 @@ export default memo(({
     }
   }, [moreMenuOpen, clearIdleTimer, scheduleDockHide])
 
-  const handleTapLyricsBlank = useCallback(() => {
+  const handleHasLyricsChange = useCallback((hasLyrics: boolean) => {
+    hasLyricsRef.current = hasLyrics
     if (!isLyricsRef.current) return
-    if (dockHiddenRef.current) {
-      showDock(true)
-    } else {
-      clearIdleTimer()
-      hideDock()
+    if (!hasLyrics) {
+      showDock(false)
+    } else if (!dockHiddenRef.current) {
+      scheduleDockHide()
     }
-  }, [showDock, clearIdleTimer, hideDock])
+  }, [showDock, scheduleDockHide])
+
+  const handleRevealDock = useCallback(() => {
+    if (!isLyricsRef.current) return
+    showDock(true)
+  }, [showDock])
+
+  const handleDismissDock = useCallback(() => {
+    if (!isLyricsRef.current || !hasLyricsRef.current) return
+    clearIdleTimer()
+    hideDock()
+  }, [clearIdleTimer, hideDock])
 
   useEffect(() => {
     const enteringLyrics = viewMode === 'lyrics'
@@ -241,9 +253,8 @@ export default memo(({
     ? Math.min(340, Math.floor(Math.min(artBoxSize.width - HORIZONTAL_INSET * 2, artBoxSize.height - 16)))
     : 0
 
-  const lyricsDockScrim = viewMode === 'lyrics'
-    ? (palette.isDark ? 'rgba(11,14,20,0.82)' : 'rgba(244,246,250,0.88)')
-    : 'transparent'
+  const featherTintColor = palette.isDark ? '#0B0E14' : '#ECEFF4'
+  const featherMaxAlpha = palette.isDark ? 0.88 : 0.94
 
   return (
     <View style={{ ...styles.root, paddingTop: topInset }}>
@@ -306,8 +317,9 @@ export default memo(({
                     <AppleLyricView
                       compact
                       bottomInset={dockHeight}
-                      onTapBlank={handleTapLyricsBlank}
-                      onUserInteract={handleDockInteract}
+                      onRevealDock={handleRevealDock}
+                      onDismissDock={handleDismissDock}
+                      onHasLyricsChange={handleHasLyricsChange}
                     />
                     )
                   : <QueuePanel initialTab="queue" compact embedded />}
@@ -316,54 +328,52 @@ export default memo(({
             )}
       </View>
 
-      {/* Compact centered restore pill when dock is auto-hidden in Lyrics mode (does not block side scroll) */}
-      {viewMode === 'lyrics' && dockHidden
-        ? (
-          <View style={styles.hiddenRestoreWrap} pointerEvents="box-none">
-            <Pressable
-              style={styles.hiddenRestorePillHit}
-              onPress={() => { showDock(true) }}
-            >
-              <View style={[styles.hiddenRestoreBar, { backgroundColor: palette.inkMuted }]} />
-            </Pressable>
-          </View>
-          )
-        : null}
-
-      {/* Rigid single-unit GPU overlay bottom dock (pixel-locked across all 3 views) */}
+      {/* Rigid single-unit GPU overlay bottom dock with seamless feathered gradient in Lyrics mode */}
       <Animated.View
-        onLayout={handleDockLayout}
-        pointerEvents={viewMode === 'lyrics' && dockHidden ? 'none' : 'auto'}
+        pointerEvents={viewMode === 'lyrics' && dockHidden ? 'none' : 'box-none'}
         style={[
           styles.bottomDock,
+          viewMode === 'lyrics' ? styles.bottomDockLyricsPad : undefined,
           {
-            backgroundColor: lyricsDockScrim,
             opacity: dockOpacity,
             transform: [{ translateY: dockTranslateY }],
           },
         ]}
         nativeID={NAV_SHEAR_NATIVE_IDS.playDetail_player}
       >
-        <AppleProgressSection
-          compact
-          horizontalInset={HORIZONTAL_INSET}
-          onUserInteract={handleDockInteract}
-          onScrubChange={handleScrubChange}
-        />
-        <AppleTransportRow
-          compact
-          horizontalInset={HORIZONTAL_INSET}
-          onUserInteract={handleDockInteract}
-        />
-        <AppleBottomToolbar
-          compact
-          lyricsActive={viewMode === 'lyrics'}
-          queueActive={viewMode === 'queue'}
-          horizontalInset={HORIZONTAL_INSET}
-          onToggleLyrics={handleToggleLyrics}
-          onToggleQueue={handleToggleQueue}
-          onUserInteract={handleDockInteract}
-        />
+        {viewMode === 'lyrics'
+          ? (
+            <FeatherGradient
+              color={featherTintColor}
+              maxAlpha={featherMaxAlpha}
+              direction="bottomToTop"
+              featherRatio={0.62}
+              style={StyleSheet.absoluteFill}
+            />
+            )
+          : null}
+        <View onLayout={handleDockLayout} pointerEvents="auto">
+          <AppleProgressSection
+            compact
+            horizontalInset={HORIZONTAL_INSET}
+            onUserInteract={handleDockInteract}
+            onScrubChange={handleScrubChange}
+          />
+          <AppleTransportRow
+            compact
+            horizontalInset={HORIZONTAL_INSET}
+            onUserInteract={handleDockInteract}
+          />
+          <AppleBottomToolbar
+            compact
+            lyricsActive={viewMode === 'lyrics'}
+            queueActive={viewMode === 'queue'}
+            horizontalInset={HORIZONTAL_INSET}
+            onToggleLyrics={handleToggleLyrics}
+            onToggleQueue={handleToggleQueue}
+            onUserInteract={handleDockInteract}
+          />
+        </View>
       </Animated.View>
     </View>
   )
@@ -404,6 +414,7 @@ const styles = StyleSheet.create({
     minHeight: 0,
     flexDirection: 'column',
     justifyContent: 'space-between',
+    overflow: 'hidden',
   },
   artContainer: {
     flex: 1,
@@ -421,26 +432,6 @@ const styles = StyleSheet.create({
     flex: 1,
     minHeight: 0,
   },
-  hiddenRestoreWrap: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    bottom: 2,
-    alignItems: 'center',
-    zIndex: 4,
-  },
-  hiddenRestorePillHit: {
-    width: 88,
-    height: 24,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  hiddenRestoreBar: {
-    width: 38,
-    height: 4,
-    borderRadius: 2,
-    opacity: 0.65,
-  },
   bottomDock: {
     position: 'absolute',
     left: 0,
@@ -448,5 +439,8 @@ const styles = StyleSheet.create({
     bottom: 0,
     paddingTop: 4,
     zIndex: 5,
+  },
+  bottomDockLyricsPad: {
+    paddingTop: 68,
   },
 })

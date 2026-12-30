@@ -12,7 +12,11 @@ public class UtilsPackage implements ReactPackage {
 
   @Override
   public List<ViewManager> createViewManagers(ReactApplicationContext reactContext) {
-    return Arrays.<ViewManager>asList(new BlurBoxViewManager());
+    return Arrays.<ViewManager>asList(
+      new BlurBoxViewManager(),
+      new FeatherGradientViewManager(),
+      new AppleLyricTextViewManager()
+    );
   }
 
   @Override

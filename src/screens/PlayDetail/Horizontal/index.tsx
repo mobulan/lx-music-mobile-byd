@@ -171,6 +171,7 @@ const styles = StyleSheet.create({
     width: '44%',
     flexDirection: 'column',
     paddingBottom: 6,
+    overflow: 'hidden',
   },
   leftTopBar: {
     height: 40,

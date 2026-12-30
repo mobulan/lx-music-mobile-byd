@@ -6,6 +6,7 @@ import { useSettingValue } from '@/store/setting/hook'
 import { updateSetting } from '@/core/common'
 import { MUSIC_TOGGLE_MODE } from '@/config/constant'
 import { useApplePalette } from '@/screens/PlayDetail/AppleMusic/AmbientBackdrop'
+import { emitModeHud, getPlayModeMeta } from '@/screens/PlayDetail/AppleMusic/trackTransition'
 import QueueTabView from './QueueTabView'
 import HistoryTabView from './HistoryTabView'
 import AllSongsTabView, { type AllSongsTabViewRef } from './AllSongsTabView'
@@ -140,21 +141,26 @@ export default memo(({
   }, [])
 
   const handleToggleShuffle = useCallback(() => {
-    updateSetting({
-      'player.togglePlayMethod': isShuffleOn
-        ? MUSIC_TOGGLE_MODE.listLoop
-        : MUSIC_TOGGLE_MODE.random,
-    })
+    const nextMode = isShuffleOn
+      ? MUSIC_TOGGLE_MODE.listLoop
+      : MUSIC_TOGGLE_MODE.random
+    updateSetting({ 'player.togglePlayMethod': nextMode })
+    const meta = getPlayModeMeta(nextMode)
+    emitModeHud(meta.icon, meta.label)
   }, [isShuffleOn])
 
   const handleCycleRepeat = useCallback(() => {
+    let nextMode: LX.AppSetting['player.togglePlayMethod']
     if (togglePlayMethod === MUSIC_TOGGLE_MODE.listLoop) {
-      updateSetting({ 'player.togglePlayMethod': MUSIC_TOGGLE_MODE.singleLoop })
+      nextMode = MUSIC_TOGGLE_MODE.singleLoop
     } else if (togglePlayMethod === MUSIC_TOGGLE_MODE.singleLoop) {
-      updateSetting({ 'player.togglePlayMethod': MUSIC_TOGGLE_MODE.list })
+      nextMode = MUSIC_TOGGLE_MODE.list
     } else {
-      updateSetting({ 'player.togglePlayMethod': MUSIC_TOGGLE_MODE.listLoop })
+      nextMode = MUSIC_TOGGLE_MODE.listLoop
     }
+    updateSetting({ 'player.togglePlayMethod': nextMode })
+    const meta = getPlayModeMeta(nextMode)
+    emitModeHud(meta.icon, meta.label)
   }, [togglePlayMethod])
 
   const handleSegLayout = useCallback((e: LayoutChangeEvent) => {
