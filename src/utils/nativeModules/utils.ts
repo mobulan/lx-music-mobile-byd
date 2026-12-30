@@ -130,6 +130,26 @@ export const onWindowSizeChange = (handler: (size: { width: number, height: numb
   }
 }
 
+export const cascadeScrollLyric = (
+  scrollViewTag: number,
+  linesBoxTag: number,
+  targetIndex: number,
+  anchorRatio = 0.22,
+  animate = true,
+): boolean => {
+  if (typeof UtilsModule?.cascadeScrollLyric === 'function') {
+    UtilsModule.cascadeScrollLyric(scrollViewTag, linesBoxTag, targetIndex, anchorRatio, animate)
+    return true
+  }
+  return false
+}
+
+export const cancelCascadeScrollLyric = (linesBoxTag: number, immediate = false): void => {
+  if (typeof UtilsModule?.cancelCascadeScrollLyric === 'function') {
+    UtilsModule.cancelCascadeScrollLyric(linesBoxTag, immediate)
+  }
+}
+
 export const isIgnoringBatteryOptimization = async(): Promise<boolean> => {
   return UtilsModule.isIgnoringBatteryOptimization()
 }

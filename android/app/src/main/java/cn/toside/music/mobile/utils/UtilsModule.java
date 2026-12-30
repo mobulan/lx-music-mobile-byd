@@ -566,6 +566,16 @@ public class UtilsModule extends ReactContextBaseJavaModule {
   }
 
   @ReactMethod
+  public void cascadeScrollLyric(int scrollViewTag, int linesBoxTag, int targetIndex, double anchorRatio, boolean animate) {
+    LyricCascadeHelper.cascadeScrollToLine(reactContext, scrollViewTag, linesBoxTag, targetIndex, (float) anchorRatio, animate);
+  }
+
+  @ReactMethod
+  public void cancelCascadeScrollLyric(int linesBoxTag, boolean immediate) {
+    LyricCascadeHelper.cancelCascade(reactContext, linesBoxTag, immediate);
+  }
+
+  @ReactMethod
   public void isIgnoringBatteryOptimization(Promise promise) {
     new Thread(() -> {
       boolean result = BatteryOptimizationUtil.isIgnoringBatteryOptimization(

@@ -20,6 +20,7 @@
 -keep class cn.toside.music.mobile.utils.AppleLyricTextView { *; }
 -keep class cn.toside.music.mobile.utils.AppleLyricTextViewManager { *; }
 -keep class cn.toside.music.mobile.utils.AppleLyricTextViewManager$** { *; }
+-keep class cn.toside.music.mobile.utils.LyricCascadeHelper { *; }
 -keep class cn.toside.music.mobile.loudness.** { *; }
 -keep class com.guichaguri.trackplayer.dsp.** { *; }
 

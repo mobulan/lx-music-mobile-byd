@@ -315,11 +315,16 @@ export default memo(({ compact = false }: { compact?: boolean }) => {
   const [dragState, setDragState] = useState<ActiveDragState | null>(null)
 
   const dragTranslateY = useRef(new Animated.Value(0)).current
+  const pullOffset = useRef(new Animated.Value(0)).current
   const dragSessionRef = useRef<ActiveDragState | null>(null)
   const draggingUidRef = useRef<string | null>(null)
   draggingUidRef.current = dragState?.uid ?? null
   const scrollOffsetRef = useRef(0)
   const pullStartYRef = useRef<number | null>(null)
+  const pullStartXRef = useRef<number | null>(null)
+  const lastPullDyRef = useRef(0)
+  const pullTriggeredRef = useRef(false)
+  const handleActiveRef = useRef(false)
 
   const rowHeight = compact ? 54 : 62
   const thumbSize = compact ? 40 : 46
@@ -355,7 +360,9 @@ export default memo(({ compact = false }: { compact?: boolean }) => {
   }, [])
 
   const handleGrant = useCallback((uid: string) => {
+    handleActiveRef.current = true
     pullStartYRef.current = null
+    lastPullDyRef.current = 0
     // Collapse any OTHER expanded row immediately before dy movement begins
     setExpandedUid(prev => (prev && prev !== uid ? null : prev))
   }, [])
@@ -414,39 +421,101 @@ export default memo(({ compact = false }: { compact?: boolean }) => {
     return () => {
       dragSessionRef.current = null
       dragTranslateY.stopAnimation()
+      pullOffset.stopAnimation()
     }
-  }, [dragTranslateY])
+  }, [dragTranslateY, pullOffset])
 
   const playedCount = useMemo(() => (currentIndex > 0 ? Math.min(currentIndex, queue.length) : 0), [currentIndex, queue.length])
+
+  const springPullReset = useCallback(() => {
+    Animated.spring(pullOffset, {
+      toValue: 0,
+      tension: 240,
+      friction: 22,
+      useNativeDriver: true,
+    }).start()
+  }, [pullOffset])
+
+  const revealPlayedHistory = useCallback(() => {
+    if (showPlayed || playedCount <= 0) return
+    pullTriggeredRef.current = true
+    pullStartYRef.current = null
+    lastPullDyRef.current = 0
+    setShowPlayed(true)
+    springPullReset()
+  }, [showPlayed, playedCount, springPullReset])
 
   const handleListScroll = useCallback((e: NativeSyntheticEvent<NativeScrollEvent>) => {
     scrollOffsetRef.current = e.nativeEvent.contentOffset.y
   }, [])
 
-  const handleListTouchStart = useCallback((e: GestureResponderEvent) => {
+  const handleListScrollBeginDrag = useCallback(() => {
+    if (
+      !showPlayed &&
+      playedCount > 0 &&
+      scrollOffsetRef.current <= 4 &&
+      !dragSessionRef.current &&
+      !handleActiveRef.current &&
+      lastPullDyRef.current > 4
+    ) {
+      revealPlayedHistory()
+    }
+    lastPullDyRef.current = 0
+  }, [showPlayed, playedCount, revealPlayedHistory])
+
+  // Capture-phase touch observer (always returns false on start so taps & ≡ handles work normally)
+  const handleStartShouldSetCapture = useCallback((e: GestureResponderEvent) => {
+    handleActiveRef.current = false
+    pullTriggeredRef.current = false
+    lastPullDyRef.current = 0
     if (!showPlayed && playedCount > 0 && scrollOffsetRef.current <= 4 && !dragSessionRef.current) {
       pullStartYRef.current = e.nativeEvent.pageY
+      pullStartXRef.current = e.nativeEvent.pageX
     } else {
       pullStartYRef.current = null
+      pullStartXRef.current = null
     }
+    return false
   }, [showPlayed, playedCount])
 
-  const handleListTouchMove = useCallback((e: GestureResponderEvent) => {
-    if (pullStartYRef.current === null || showPlayed || dragSessionRef.current) return
-    if (scrollOffsetRef.current > 4) {
-      pullStartYRef.current = null
-      return
+  // Intercept dead downward pull at y=0 BEFORE Android FlatList steals & cancels it at touchSlop (~8dp)
+  const handleMoveShouldSetCapture = useCallback((e: GestureResponderEvent) => {
+    if (
+      handleActiveRef.current ||
+      dragSessionRef.current !== null ||
+      showPlayed ||
+      playedCount <= 0 ||
+      scrollOffsetRef.current > 4 ||
+      pullStartYRef.current === null ||
+      pullStartXRef.current === null
+    ) {
+      return false
     }
     const dy = e.nativeEvent.pageY - pullStartYRef.current
-    if (dy > 42) {
-      pullStartYRef.current = null
-      setShowPlayed(true)
-    }
-  }, [showPlayed])
+    const dx = Math.abs(e.nativeEvent.pageX - pullStartXRef.current)
+    lastPullDyRef.current = dy
+    return dy > 12 && dy > dx * 1.25
+  }, [showPlayed, playedCount])
 
-  const handleListTouchEnd = useCallback(() => {
+  const handlePullMove = useCallback((e: GestureResponderEvent) => {
+    if (pullStartYRef.current === null || pullTriggeredRef.current) return
+    const dy = Math.max(0, e.nativeEvent.pageY - pullStartYRef.current)
+    lastPullDyRef.current = dy
+    pullOffset.setValue(Math.min(44, dy * 0.48))
+    if (dy >= 34) {
+      revealPlayedHistory()
+    }
+  }, [pullOffset, revealPlayedHistory])
+
+  const handlePullRelease = useCallback(() => {
+    if (!pullTriggeredRef.current && lastPullDyRef.current >= 18) {
+      revealPlayedHistory()
+    } else {
+      springPullReset()
+    }
     pullStartYRef.current = null
-  }, [])
+    pullStartXRef.current = null
+  }, [revealPlayedHistory, springPullReset])
 
   const rows = useMemo<FlatRow[]>(() => {
     const out: FlatRow[] = []
@@ -672,12 +741,14 @@ export default memo(({ compact = false }: { compact?: boolean }) => {
   }
 
   return (
-    <View
-      style={styles.listWrap}
-      onTouchStart={handleListTouchStart}
-      onTouchMove={handleListTouchMove}
-      onTouchEnd={handleListTouchEnd}
-      onTouchCancel={handleListTouchEnd}
+    <Animated.View
+      style={[styles.listWrap, { transform: [{ translateY: pullOffset }] }]}
+      onStartShouldSetResponderCapture={handleStartShouldSetCapture}
+      onMoveShouldSetResponderCapture={handleMoveShouldSetCapture}
+      onResponderMove={handlePullMove}
+      onResponderRelease={handlePullRelease}
+      onResponderTerminate={handlePullRelease}
+      onResponderTerminationRequest={() => false}
     >
       <FlatList
         data={rows}
@@ -687,7 +758,8 @@ export default memo(({ compact = false }: { compact?: boolean }) => {
         CellRendererComponent={renderCell}
         scrollEnabled={dragState === null}
         onScroll={handleListScroll}
-        scrollEventThrottle={32}
+        onScrollBeginDrag={handleListScrollBeginDrag}
+        scrollEventThrottle={16}
         showsVerticalScrollIndicator={false}
         fadingEdgeLength={56}
         contentContainerStyle={styles.listContent}
@@ -696,7 +768,7 @@ export default memo(({ compact = false }: { compact?: boolean }) => {
         windowSize={7}
         removeClippedSubviews={false}
       />
-    </View>
+    </Animated.View>
   )
 })
 
