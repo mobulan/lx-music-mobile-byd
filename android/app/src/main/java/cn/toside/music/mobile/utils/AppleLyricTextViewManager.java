@@ -242,7 +242,13 @@ public class AppleLyricTextViewManager
     view.setPlaybackRate(rate);
   }
 
-  // Packed progress sync payload: "token:progress" so token + initialProgress arrive atomically in one prop update
+  @ReactProp(name = "wordTimings")
+  public void setWordTimings(@NonNull AppleLyricTextView view, @Nullable String wordTimings) {
+    view.setWordTimings(wordTimings);
+  }
+
+  // Packed progress sync payload: "token:progress" queued and committed in onAfterUpdateTransaction
+  // after lineDurationMs / wordTimings / isActive have all settled in the same RN prop batch.
   @ReactProp(name = "progressSync")
   public void setProgressSync(@NonNull AppleLyricTextView view, @Nullable String payload) {
     if (payload == null || payload.isEmpty()) return;
@@ -251,8 +257,14 @@ public class AppleLyricTextViewManager
     try {
       int token = Integer.parseInt(payload.substring(0, colon));
       float initialProgress = Float.parseFloat(payload.substring(colon + 1));
-      view.applyProgressSync(token, initialProgress);
+      view.queueProgressSync(token, initialProgress);
     } catch (NumberFormatException ignored) {
     }
+  }
+
+  @Override
+  protected void onAfterUpdateTransaction(@NonNull AppleLyricTextView view) {
+    super.onAfterUpdateTransaction(view);
+    view.commitPendingProgressSync();
   }
 }

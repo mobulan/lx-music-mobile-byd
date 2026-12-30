@@ -119,5 +119,10 @@ export const setLyric = async() => {
     await handleSetLyric(playerState.musicInfo.lrc, tlrc, rlrc)
   }
 
-  if (playerState.isPlay) play()
+  // Only sync live playback position if ExoPlayer has already switched to this track;
+  // during warm local skips, global.lx.playerTrackId still points to the outgoing track until skip() resolves.
+  const loadedTrackId = global.lx.playerTrackId ?? ''
+  if (playerState.isPlay && loadedTrackId.startsWith(`${playerState.musicInfo.id}__//`)) {
+    play()
+  }
 }

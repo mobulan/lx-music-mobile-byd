@@ -5,8 +5,15 @@ import TrackPlayer, { State as TPState, Event as TPEvent } from 'react-native-tr
 import { isTempId, isEmpty } from './utils'
 // import { play as lrcPlay, pause as lrcPause } from '@/core/lyric'
 import { exitApp } from '@/core/common'
-import { getCurrentTrackId } from './playList'
+import {
+  clearPrestagedTrack,
+  getCurrentTrackId,
+  getPrestagedMusicId,
+  isPrestagedTrackId,
+  markTrackEndDispatched,
+} from './playList'
 import { pause, play, playNext, playPrev } from '@/core/player/player'
+import { evictCachedLocalAudioPath } from '@/core/music/preloadCache'
 import { reportVoiceState } from '@/utils/nativeModules/voice'
 import playerState from '@/store/player/state'
 
@@ -80,6 +87,12 @@ const registerPlaybackService = async() => {
 
   TrackPlayer.addEventListener(TPEvent.PlaybackError, async(err: any) => {
     console.log('playback-error', err)
+    evictCachedLocalAudioPath(playerState.musicInfo.id)
+    const prestagedId = getPrestagedMusicId()
+    if (prestagedId) {
+      evictCachedLocalAudioPath(prestagedId)
+      clearPrestagedTrack()
+    }
     global.app_event.error()
     global.app_event.playerError()
   })
@@ -126,14 +139,17 @@ const registerPlaybackService = async() => {
   })
   TrackPlayer.addEventListener(TPEvent.PlaybackTrackChanged, async info => {
     // console.log('PlaybackTrackChanged====>', info)
-    global.lx.playerTrackId = await getCurrentTrackId()
+    global.lx.playerTrackId = (await getCurrentTrackId()) ?? ''
     if (info.track == null) return
     if (global.lx.isPlayedStop) return handleExitApp('Timeout Exit')
 
     // console.log('global.lx.playerTrackId====>', global.lx.playerTrackId)
-    if (isEmpty()) {
+    const isEndedEmpty = isEmpty(global.lx.playerTrackId)
+    const isUnexpectedPrestage = !isEndedEmpty && isPrestagedTrackId(global.lx.playerTrackId)
+    if (isEndedEmpty || isUnexpectedPrestage) {
       // console.log('====TEMP PAUSE====')
       await TrackPlayer.pause()
+      if (!markTrackEndDispatched()) return
       global.app_event.playerPause()
       global.app_event.pause()
       global.app_event.playerEnded()

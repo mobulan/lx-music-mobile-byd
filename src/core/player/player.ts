@@ -1,4 +1,4 @@
-import { isInitialized, initial as playerInitial, isEmpty, setPause, setPlay, setResource, setStop, initTrackInfo } from '@/plugins/player'
+import { cancelPendingPlay, isInitialized, initial as playerInitial, isEmpty, setPause, setPlay, setResource, setStop, initTrackInfo } from '@/plugins/player'
 import {
   setStatusText,
 } from '@/core/player/playStatus'
@@ -22,7 +22,7 @@ import {
 import { playQueueEngine, type QueueItem } from '@/plugins/playQueue'
 import { clearTrackSwitchGuard, emitSkipButtonPulse, markTrackSwitch } from '@/screens/PlayDetail/AppleMusic/trackTransition'
 import { getMusicUrl, getPicPath, getLyricInfo } from '@/core/music'
-import { getCachedLyricSync, getCachedPicSync, setCachedLyric, setCachedPic } from '@/core/music/preloadCache'
+import { getCachedLocalAudioPath, getCachedLyricSync, getCachedPicSync, setCachedLyric, setCachedPic } from '@/core/music/preloadCache'
 import { requestMsg } from '@/utils/message'
 import { getRandom } from '@/utils/common'
 import { filterList } from './utils'
@@ -69,19 +69,26 @@ const createGettingUrlId = (musicInfo: LX.Music.MusicInfo | LX.Download.ListItem
 /**
  * 检查音乐信息是否已更改
  */
-const diffCurrentMusicInfo = (curMusicInfo: LX.Music.MusicInfo | LX.Download.ListItem): boolean => {
-  // return curMusicInfo !== playerState.playMusicInfo.musicInfo || playerState.isPlay
-  return createGettingUrlId(curMusicInfo) != global.lx.gettingUrlId || curMusicInfo.id != playerState.playMusicInfo.musicInfo?.id || playerState.isPlay
+const diffCurrentMusicInfo = (
+  curMusicInfo: LX.Music.MusicInfo | LX.Download.ListItem,
+  expectedSeq?: number,
+): boolean => {
+  if (expectedSeq != null && expectedSeq !== playSeq) return true
+  return createGettingUrlId(curMusicInfo) != global.lx.gettingUrlId || curMusicInfo.id != playerState.playMusicInfo.musicInfo?.id
 }
 
 let cancelDelayRetry: (() => void) | null = null
-const delayRetry = async(musicInfo: LX.Music.MusicInfo | LX.Download.ListItem, isRefresh = false): Promise<string | null> => {
+const delayRetry = async(
+  musicInfo: LX.Music.MusicInfo | LX.Download.ListItem,
+  isRefresh = false,
+  expectedSeq?: number,
+): Promise<string | null> => {
   // if (cancelDelayRetry) cancelDelayRetry()
   return new Promise<string | null>((resolve, reject) => {
     const time = getRandom(2, 6)
     setStatusText(global.i18n.t('player__getting_url_delay_retry', { time }))
     const tiemout = setTimeout(() => {
-      getMusicPlayUrl(musicInfo, isRefresh, true).then((result) => {
+      getMusicPlayUrl(musicInfo, isRefresh, true, expectedSeq).then((result) => {
         cancelDelayRetry = null
         resolve(result)
       }).catch(async(err: any) => {
@@ -96,7 +103,12 @@ const delayRetry = async(musicInfo: LX.Music.MusicInfo | LX.Download.ListItem, i
     }
   })
 }
-const getMusicPlayUrl = async(musicInfo: LX.Music.MusicInfo | LX.Download.ListItem, isRefresh = false, isRetryed = false): Promise<string | null> => {
+const getMusicPlayUrl = async(
+  musicInfo: LX.Music.MusicInfo | LX.Download.ListItem,
+  isRefresh = false,
+  isRetryed = false,
+  expectedSeq?: number,
+): Promise<string | null> => {
   // this.musicInfo.url = await getMusicPlayUrl(targetSong, type)
   setStatusText(global.i18n.t('player__getting_url'))
   addLoadTimeout()
@@ -113,23 +125,23 @@ const getMusicPlayUrl = async(musicInfo: LX.Music.MusicInfo | LX.Download.ListIt
       musicInfo,
       isRefresh,
       onToggleSource(mInfo) {
-        if (diffCurrentMusicInfo(musicInfo)) return
+        if (diffCurrentMusicInfo(musicInfo, expectedSeq)) return
         setStatusText(global.i18n.t('toggle_source_try'))
       },
     })
   }).then(url => {
-    if (global.lx.isPlayedStop || diffCurrentMusicInfo(musicInfo)) return null
+    if (global.lx.isPlayedStop || diffCurrentMusicInfo(musicInfo, expectedSeq)) return null
 
     return url
   }).catch(async err => {
     // console.log('err', err.message)
     if (global.lx.isPlayedStop ||
-      diffCurrentMusicInfo(musicInfo) ||
+      diffCurrentMusicInfo(musicInfo, expectedSeq) ||
       err.message == requestMsg.cancelRequest) return null
 
-    if (err.message == requestMsg.tooManyRequests) return delayRetry(musicInfo, isRefresh)
+    if (err.message == requestMsg.tooManyRequests) return delayRetry(musicInfo, isRefresh, expectedSeq)
 
-    if (!isRetryed) return getMusicPlayUrl(musicInfo, isRefresh, true)
+    if (!isRetryed) return getMusicPlayUrl(musicInfo, isRefresh, true, expectedSeq)
 
     throw err
   })
@@ -139,17 +151,19 @@ let playSeq = 0
 
 export const setMusicUrl = (musicInfo: LX.Music.MusicInfo | LX.Download.ListItem, isRefresh?: boolean, expectedSeq?: number) => {
   // addLoadTimeout()
+  const seq = expectedSeq ?? playSeq
   if (expectedSeq != null && expectedSeq !== playSeq) return
-  if (!diffCurrentMusicInfo(musicInfo)) return
+  if (musicInfo.id != playerState.playMusicInfo.musicInfo?.id) return
+  if (!isRefresh && createGettingUrlId(musicInfo) === global.lx.gettingUrlId) return
   if (cancelDelayRetry) cancelDelayRetry()
   global.lx.gettingUrlId = createGettingUrlId(musicInfo)
-  void getMusicPlayUrl(musicInfo, isRefresh).then((url) => {
+  void getMusicPlayUrl(musicInfo, isRefresh, false, seq).then((url) => {
     if (!url) return
-    if (expectedSeq != null && expectedSeq !== playSeq) return
+    if (seq !== playSeq) return
     setResource(musicInfo, url, playerState.progress.nowPlayTime)
   }).catch((err: any) => {
     console.log(err)
-    if (expectedSeq != null && expectedSeq !== playSeq) return
+    if (seq !== playSeq) return
     setStatusText(err.message as string)
     global.app_event.error()
     addDelayNextTimeout()
@@ -206,10 +220,8 @@ const handleRestorePlay = async(restorePlayInfo: LX.Player.SavedPlayInfo) => {
 }
 
 
-const debouncePlay = debounceBackgroundTimer((musicInfo: LX.Player.PlayMusic, seq: number) => {
+const runMetaFetch = (musicInfo: LX.Player.PlayMusic, seq: number) => {
   if (seq !== playSeq) return
-  setMusicUrl(musicInfo, false, seq)
-
   const cachedPic = getCachedPicSync(musicInfo)
   if (cachedPic) {
     if (playerState.musicInfo.pic !== cachedPic) {
@@ -258,7 +270,17 @@ const debouncePlay = debounceBackgroundTimer((musicInfo: LX.Player.PlayMusic, se
       setStatusText(global.i18n.t('lyric__load_error'))
     })
   }
-}, 75)
+}
+
+const runPlayFetch = (musicInfo: LX.Player.PlayMusic, seq: number) => {
+  if (seq !== playSeq) return
+  setMusicUrl(musicInfo, false, seq)
+  runMetaFetch(musicInfo, seq)
+}
+
+const debouncePlay = debounceBackgroundTimer(runPlayFetch, 75)
+const debouncePlayLocal = debounceBackgroundTimer(runPlayFetch, 35)
+const debounceMetaLocal = debounceBackgroundTimer(runMetaFetch, 35)
 
 // 处理音乐播放
 const handlePlay = async() => {
@@ -294,14 +316,30 @@ const handlePlay = async() => {
   }
 
   const seq = ++playSeq
-  await setStop()
-  global.app_event.pause()
+  const isLocalTrack = 'source' in musicInfo && musicInfo.source === 'local'
+  if (!isLocalTrack) {
+    await setStop()
+    if (seq !== playSeq) return
+    global.app_event.pause()
+  }
 
   clearDelayNextTimeout()
   clearLoadTimeout()
 
   if (seq !== playSeq) return
-  debouncePlay(musicInfo, seq)
+  if (isLocalTrack) {
+    // Hot ±2 preloaded local path: trigger TrackPlayer switch immediately at t=0ms (leading-edge)
+    // while playMusicController coalesces rapid taps without breaking cooldown.
+    const hotPath = getCachedLocalAudioPath(musicInfo.id)
+    if (hotPath && hotPath === musicInfo.meta.filePath) {
+      setMusicUrl(musicInfo, false, seq)
+      debounceMetaLocal(musicInfo, seq)
+    } else {
+      debouncePlayLocal(musicInfo, seq)
+    }
+  } else {
+    debouncePlay(musicInfo, seq)
+  }
 }
 
 const playFromQueueItem = async(item: QueueItem) => {
@@ -737,6 +775,7 @@ export const play = () => {
  */
 export const pause = async() => {
   ++playSeq
+  cancelPendingPlay()
   clearTrackSwitchGuard()
   await setPause()
 }

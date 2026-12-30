@@ -1,6 +1,6 @@
 import TrackPlayer, { Capability, Event, RepeatMode, State } from 'react-native-track-player'
 import BackgroundTimer from 'react-native-background-timer'
-import { playMusic as handlePlayMusic, clearTrackList, cancelPendingPlayMusic } from './playList'
+import { playMusic as handlePlayMusic, clearTrackList, cancelPendingPlayMusic, stopTrackPlayer } from './playList'
 import { existsFile, moveFile, privateStorageDirectoryPath, temporaryDirectoryPath } from '@/utils/fs'
 import { toast } from '@/utils/tools'
 // import { PlayerMusicInfo } from '@/store/modules/player/playInfo'
@@ -106,7 +106,7 @@ export const isTempId = (trackId = global.lx.playerTrackId) => !trackId || tempI
 //   },
 // }
 
-const playMusicController = ((fn: (musicInfo: LX.Player.PlayMusic, url: string, time: number) => void, delay = 800) => {
+const playMusicController = ((fn: (musicInfo: LX.Player.PlayMusic, url: string, time: number) => void, delay = 110) => {
   let delayTimer: number | null = null
   let isDelayRun = false
   let timer: number | null = null
@@ -144,7 +144,7 @@ const playMusicController = ((fn: (musicInfo: LX.Player.PlayMusic, url: string, 
         delayTimer = BackgroundTimer.setTimeout(() => {
           delayTimer = null
           isDelayRun = false
-        }, 500)
+        }, 140)
       }
     },
     cancel() {
@@ -171,13 +171,16 @@ export const setResource = (musicInfo: LX.Player.PlayMusic, url: string, duratio
   playMusicController.play(musicInfo, url, duration ?? 0)
 }
 
+export const cancelPendingPlay = () => {
+  playMusicController.cancel()
+}
+
 export const setPlay = async() => TrackPlayer.play()
 export const getPosition = async() => TrackPlayer.getPosition()
 export const getDuration = async() => TrackPlayer.getDuration()
 export const setStop = async() => {
   playMusicController.cancel()
-  await TrackPlayer.stop().catch(() => {})
-  if (!isEmpty()) await TrackPlayer.skipToNext().catch(() => {})
+  await stopTrackPlayer()
 }
 export const setLoop = async(loop: boolean) => TrackPlayer.setRepeatMode(loop ? RepeatMode.Off : RepeatMode.Track)
 
@@ -336,4 +339,4 @@ export const updateOptions = async(options = {
 //   useProgress,
 // }
 
-export { updateMetaData, initTrackInfo } from './playList'
+export { updateMetaData, initTrackInfo, prestageNextTrack, clearPrestagedTrack } from './playList'

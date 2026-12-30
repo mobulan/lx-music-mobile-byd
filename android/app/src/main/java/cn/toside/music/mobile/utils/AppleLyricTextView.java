@@ -31,6 +31,7 @@ import java.util.ArrayList;
  */
 public class AppleLyricTextView extends View {
   private static final float MAX_SWEEP_PROGRESS = 1.06f;
+  private static final float WORD_TAIL_MS = 240f;
 
   private String text = "";
   private float fontSizeDp = 18f;
@@ -48,6 +49,22 @@ public class AppleLyricTextView extends View {
   private float lineDurationMs = 4000f;
   private float playbackRate = 1.0f;
   private int syncToken = 0;
+  private boolean hasPendingSync = false;
+  private int pendingSyncToken = 0;
+  private float pendingSyncProgress = 0f;
+
+  private String wordTimingsRaw = "";
+  private int wordCount = 0;
+  @Nullable private int[] wordStart = null;
+  @Nullable private int[] wordEnd = null;
+  @Nullable private float[] wordOffsetMs = null;
+  @Nullable private float[] wordDurMs = null;
+  @Nullable private float[] wordSpanStartPx = null;
+  @Nullable private float[] wordSpanEndPx = null;
+  private float wordTotalEndMs = 0f;
+  private boolean wordSpansDirty = true;
+  private float cachedWordTotalWidth = -1f;
+  private final float[] sweepBounds = new float[2];
 
   private float anchorProgress = 0f;
   private long anchorUptimeMs = 0L;
@@ -72,7 +89,7 @@ public class AppleLyricTextView extends View {
       animRunning = false;
       if (!isAttachedToWindow() || !isActive || !isPlaying) return;
       invalidate();
-      if (computeCurrentProgress() < MAX_SWEEP_PROGRESS) {
+      if (computeCurrentProgress() < getMaxSweepProgress()) {
         scheduleNextFrame();
       }
     }
@@ -160,6 +177,10 @@ public class AppleLyricTextView extends View {
     }
   }
 
+  private float getMaxSweepProgress() {
+    return wordCount > 0 ? 1.0f : MAX_SWEEP_PROGRESS;
+  }
+
   private float computeCurrentProgress() {
     if (!isActive) return 0f;
     if (!isPlaying) return anchorProgress;
@@ -167,7 +188,7 @@ public class AppleLyricTextView extends View {
     float rate = playbackRate > 0.1f ? playbackRate : 1.0f;
     long elapsed = Math.max(0L, SystemClock.uptimeMillis() - anchorUptimeMs);
     float p = anchorProgress + ((elapsed * rate) / dur);
-    return Math.max(0f, Math.min(MAX_SWEEP_PROGRESS, p));
+    return Math.max(0f, Math.min(getMaxSweepProgress(), p));
   }
 
   private void scheduleNextFrame() {
@@ -188,8 +209,81 @@ public class AppleLyricTextView extends View {
     if (!safe.equals(text)) {
       text = safe;
       layoutDirty = true;
+      wordSpansDirty = true;
       cachedAllLineClusters.clear();
       invalidate();
+    }
+  }
+
+  /**
+   * Beat-exact word-by-word timing payload ("charStart,charEnd,offsetMs,durMs;...").
+   * Empty string disables word-by-word mode and uses smooth uniform sweep.
+   */
+  public void setWordTimings(@Nullable String raw) {
+    String safe = raw != null ? raw : "";
+    if (safe.equals(wordTimingsRaw)) return;
+    wordTimingsRaw = safe;
+    wordSpansDirty = true;
+
+    if (safe.isEmpty()) {
+      wordCount = 0;
+      wordTotalEndMs = 0f;
+      invalidate();
+      return;
+    }
+
+    int estimated = 1;
+    for (int i = 0; i < safe.length(); i++) {
+      if (safe.charAt(i) == ';') estimated++;
+    }
+    int[] starts = new int[estimated];
+    int[] ends = new int[estimated];
+    float[] offsets = new float[estimated];
+    float[] durs = new float[estimated];
+
+    int count = 0;
+    float maxEnd = 0f;
+    int pos = 0;
+    int len = safe.length();
+
+    while (pos < len) {
+      int semi = safe.indexOf(';', pos);
+      if (semi < 0) semi = len;
+      int c1 = safe.indexOf(',', pos);
+      int c2 = (c1 > pos && c1 < semi) ? safe.indexOf(',', c1 + 1) : -1;
+      int c3 = (c2 > c1 && c2 < semi) ? safe.indexOf(',', c2 + 1) : -1;
+
+      if (c1 > pos && c2 > c1 && c3 > c2 && c3 < semi - 1) {
+        try {
+          int s = Integer.parseInt(safe.substring(pos, c1));
+          int e = Integer.parseInt(safe.substring(c1 + 1, c2));
+          float off = Float.parseFloat(safe.substring(c2 + 1, c3));
+          float dur = Float.parseFloat(safe.substring(c3 + 1, semi));
+          if (e > s && Float.isFinite(off) && Float.isFinite(dur) && off >= 0f && dur > 0f) {
+            if (count >= starts.length) break;
+            starts[count] = s;
+            ends[count] = e;
+            offsets[count] = off;
+            durs[count] = dur;
+            if (off + dur > maxEnd) maxEnd = off + dur;
+            count++;
+          }
+        } catch (NumberFormatException ignored) {
+        }
+      }
+      pos = semi + 1;
+    }
+
+    wordCount = count;
+    wordStart = count > 0 ? starts : null;
+    wordEnd = count > 0 ? ends : null;
+    wordOffsetMs = count > 0 ? offsets : null;
+    wordDurMs = count > 0 ? durs : null;
+    wordTotalEndMs = maxEnd;
+
+    invalidate();
+    if (isActive && isPlaying && computeCurrentProgress() < getMaxSweepProgress()) {
+      scheduleNextFrame();
     }
   }
 
@@ -267,8 +361,11 @@ public class AppleLyricTextView extends View {
   public void setLineDurationMs(float durationMs) {
     float safe = Float.isFinite(durationMs) && durationMs >= 400f ? durationMs : 4000f;
     if (Math.abs(lineDurationMs - safe) > 5f) {
-      if (isActive && isPlaying) {
-        anchorProgress = computeCurrentProgress();
+      float oldDur = Math.max(400f, lineDurationMs);
+      if (isActive && !hasPendingSync) {
+        float curP = computeCurrentProgress();
+        float elapsedMs = curP * oldDur;
+        anchorProgress = Math.max(0f, Math.min(getMaxSweepProgress(), elapsedMs / safe));
         anchorUptimeMs = SystemClock.uptimeMillis();
       }
       lineDurationMs = safe;
@@ -296,7 +393,7 @@ public class AppleLyricTextView extends View {
     } else {
       anchorUptimeMs = SystemClock.uptimeMillis();
       invalidate();
-      if (isPlaying && computeCurrentProgress() < MAX_SWEEP_PROGRESS) {
+      if (isPlaying && computeCurrentProgress() < getMaxSweepProgress()) {
         scheduleNextFrame();
       }
     }
@@ -309,7 +406,7 @@ public class AppleLyricTextView extends View {
       anchorUptimeMs = SystemClock.uptimeMillis();
     }
     isPlaying = playing;
-    if (isActive && isPlaying && anchorProgress < MAX_SWEEP_PROGRESS) {
+    if (isActive && isPlaying && anchorProgress < getMaxSweepProgress()) {
       scheduleNextFrame();
     } else {
       stopAnimation();
@@ -317,16 +414,29 @@ public class AppleLyricTextView extends View {
     }
   }
 
+  public void queueProgressSync(int token, float initialProgress) {
+    hasPendingSync = true;
+    pendingSyncToken = token;
+    pendingSyncProgress = initialProgress;
+  }
+
+  public void commitPendingProgressSync() {
+    if (!hasPendingSync) return;
+    hasPendingSync = false;
+    applyProgressSync(pendingSyncToken, pendingSyncProgress);
+  }
+
   public void applyProgressSync(int token, float initialProgress) {
+    float maxP = getMaxSweepProgress();
     float clamped = Float.isFinite(initialProgress)
-        ? Math.max(0f, Math.min(MAX_SWEEP_PROGRESS, initialProgress))
+        ? Math.max(0f, Math.min(maxP, initialProgress))
         : 0f;
     if (token == syncToken && Math.abs(anchorProgress - clamped) < 0.01f) return;
     syncToken = token;
     anchorProgress = clamped;
     anchorUptimeMs = SystemClock.uptimeMillis();
     invalidate();
-    if (isActive && isPlaying && anchorProgress < MAX_SWEEP_PROGRESS) {
+    if (isActive && isPlaying && anchorProgress < maxP) {
       scheduleNextFrame();
     }
   }
@@ -338,7 +448,145 @@ public class AppleLyricTextView extends View {
     cachedWidthPx = widthPx;
     cachedLayout = buildStaticLayout(text, inactivePaint, widthPx, density, lineHeightDp, textAlign);
     layoutDirty = false;
+    wordSpansDirty = true;
     cachedAllLineClusters.clear();
+  }
+
+  private float computeFlattenedCharX(
+      @NonNull StaticLayout layout,
+      @NonNull float[] lineCumStart,
+      float totalWidth,
+      int charIdx,
+      boolean isEnd
+  ) {
+    int textLen = text.length();
+    if (textLen <= 0 || charIdx <= 0) return 0f;
+    if (charIdx >= textLen) return totalWidth;
+
+    int probeLine = layout.getLineForOffset(isEnd ? Math.max(0, charIdx - 1) : charIdx);
+    if (layout.getParagraphDirection(probeLine) < 0) {
+      return (charIdx / (float) textLen) * totalWidth;
+    }
+
+    if (isEnd) {
+      int prevLineEnd = layout.getLineEnd(probeLine);
+      while (prevLineEnd > layout.getLineStart(probeLine)) {
+        char ch = text.charAt(prevLineEnd - 1);
+        if (ch == '\n' || ch == '\r') prevLineEnd--;
+        else break;
+      }
+      if (charIdx >= prevLineEnd) {
+        float prevLineW = Math.max(1f, layout.getLineWidth(probeLine));
+        return Math.min(totalWidth, lineCumStart[probeLine] + prevLineW);
+      }
+    }
+
+    int line = layout.getLineForOffset(charIdx);
+    if (layout.getParagraphDirection(line) < 0) {
+      return (charIdx / (float) textLen) * totalWidth;
+    }
+    float lineLeft = layout.getLineLeft(line);
+    float lineW = Math.max(1f, layout.getLineWidth(line));
+    float x = layout.getPrimaryHorizontal(charIdx);
+    float inLine = Math.max(0f, Math.min(lineW, x - lineLeft));
+    return Math.max(0f, Math.min(totalWidth, lineCumStart[line] + inLine));
+  }
+
+  private void ensureWordSpans(@NonNull StaticLayout layout, float totalWidth) {
+    if (wordCount <= 0 || wordStart == null || wordEnd == null) return;
+    if (!wordSpansDirty && wordSpanStartPx != null && wordSpanEndPx != null
+        && wordSpanStartPx.length >= wordCount
+        && Math.abs(cachedWordTotalWidth - totalWidth) < 0.5f) {
+      return;
+    }
+
+    int lineCount = layout.getLineCount();
+    float[] lineCumStart = new float[lineCount];
+    float accum = 0f;
+    for (int l = 0; l < lineCount; l++) {
+      lineCumStart[l] = accum;
+      accum += Math.max(1f, layout.getLineWidth(l));
+    }
+
+    if (wordSpanStartPx == null || wordSpanStartPx.length < wordCount) {
+      wordSpanStartPx = new float[wordCount];
+      wordSpanEndPx = new float[wordCount];
+    }
+
+    int textLen = text.length();
+    float prevEnd = 0f;
+    for (int m = 0; m < wordCount; m++) {
+      int cs = Math.max(0, Math.min(textLen, wordStart[m]));
+      int ce = Math.max(cs, Math.min(textLen, wordEnd[m]));
+      float sx = computeFlattenedCharX(layout, lineCumStart, totalWidth, cs, false);
+      float ex = computeFlattenedCharX(layout, lineCumStart, totalWidth, ce, true);
+      if (m > 0 && sx < prevEnd) sx = prevEnd;
+      if (ex < sx) ex = sx;
+      wordSpanStartPx[m] = sx;
+      wordSpanEndPx[m] = ex;
+      prevEnd = ex;
+    }
+
+    cachedWordTotalWidth = totalWidth;
+    wordSpansDirty = false;
+  }
+
+  /**
+   * Computes monotonic [frontX, solidX] in flattened line pixel coordinates.
+   * Holds frontX cleanly across vocal rests while letting the already-sung syllable bloom to 100% solid.
+   */
+  private void evalWordSweep(float elapsedMs, float totalWidth, float featherPx, float[] out) {
+    if (wordCount <= 0 || wordOffsetMs == null || wordDurMs == null
+        || wordSpanStartPx == null || wordSpanEndPx == null) {
+      out[0] = 0f;
+      out[1] = -featherPx;
+      return;
+    }
+
+    if (elapsedMs <= wordOffsetMs[0]) {
+      out[0] = 0f;
+      out[1] = -featherPx;
+      return;
+    }
+
+    float carriedSolid = -featherPx;
+
+    for (int m = 0; m < wordCount; m++) {
+      float tStart = wordOffsetMs[m];
+      float dur = Math.max(1f, wordDurMs[m]);
+      float tEnd = tStart + dur;
+
+      if (m > 0) {
+        float prevEndMs = wordOffsetMs[m - 1] + wordDurMs[m - 1];
+        float prevEndPx = wordSpanEndPx[m - 1];
+        if (elapsedMs < tStart) {
+          float catchup = Math.max(0f, Math.min(1f, (elapsedMs - prevEndMs) / WORD_TAIL_MS));
+          float gapSolid = (prevEndPx - featherPx) + catchup * featherPx;
+          out[0] = prevEndPx;
+          out[1] = Math.max(carriedSolid, gapSolid);
+          return;
+        }
+        float fullGap = Math.max(0f, tStart - prevEndMs);
+        if (fullGap > 0f) {
+          float gapCatchup = Math.min(1f, fullGap / WORD_TAIL_MS);
+          carriedSolid = Math.max(carriedSolid, (prevEndPx - featherPx) + gapCatchup * featherPx);
+        }
+      }
+
+      if (elapsedMs <= tEnd) {
+        float u = Math.max(0f, Math.min(1f, (elapsedMs - tStart) / dur));
+        float frontX = wordSpanStartPx[m] + u * (wordSpanEndPx[m] - wordSpanStartPx[m]);
+        out[0] = frontX;
+        out[1] = Math.max(carriedSolid, frontX - featherPx);
+        return;
+      }
+
+      carriedSolid = Math.max(carriedSolid, wordSpanEndPx[m] - featherPx);
+    }
+
+    float tailCatchup = Math.max(0f, Math.min(1f, (elapsedMs - wordTotalEndMs) / WORD_TAIL_MS));
+    out[0] = totalWidth;
+    out[1] = Math.max(carriedSolid, (totalWidth - featherPx) + tailCatchup * featherPx);
   }
 
   private void ensureUnitGradient() {
@@ -389,7 +637,7 @@ public class AppleLyricTextView extends View {
   @Override
   protected void onAttachedToWindow() {
     super.onAttachedToWindow();
-    if (isActive && isPlaying && computeCurrentProgress() < MAX_SWEEP_PROGRESS) {
+    if (isActive && isPlaying && computeCurrentProgress() < getMaxSweepProgress()) {
       scheduleNextFrame();
     }
   }
@@ -427,7 +675,9 @@ public class AppleLyricTextView extends View {
     float progress = computeCurrentProgress();
     float liftPx = Math.max(0f, liftDp) * density;
     float textSizePx = activePaint.getTextSize();
-    float featherPx = Math.max(textSizePx * 1.35f, 18f * density);
+    float featherPx = wordCount > 0
+        ? Math.max(textSizePx * 1.05f, 15f * density)
+        : Math.max(textSizePx * 1.35f, 18f * density);
     float glowRadiusPx = Math.min(5.5f * density, textSizePx * 0.22f);
     int baseGlowAlpha = Color.alpha(glowColor);
     int glowR = Color.red(glowColor);
@@ -440,7 +690,19 @@ public class AppleLyricTextView extends View {
       totalWidth += Math.max(1f, layout.getLineWidth(l));
     }
 
-    float globalSweep = progress * (totalWidth + featherPx);
+    float frontX;
+    float solidX;
+    if (wordCount > 0) {
+      ensureWordSpans(layout, totalWidth);
+      float elapsedMs = progress * Math.max(400f, lineDurationMs);
+      evalWordSweep(elapsedMs, totalWidth, featherPx, sweepBounds);
+      frontX = sweepBounds[0];
+      solidX = sweepBounds[1];
+    } else {
+      frontX = progress * (totalWidth + featherPx);
+      solidX = frontX - featherPx;
+    }
+
     float accumWidth = 0f;
 
     for (int l = 0; l < lineCount; l++) {
@@ -456,19 +718,20 @@ public class AppleLyricTextView extends View {
       float lineLeft = layout.getLineLeft(l);
       float lineRight = layout.getLineRight(l);
       float baseline = layout.getLineBaseline(l) + topPadPx;
-      float localSweep = globalSweep - accumWidth;
+      float localFront = frontX - accumWidth;
+      float localSolid = solidX - accumWidth;
       accumWidth += lineW;
 
       if (rawEnd <= rawStart) continue;
 
       // Sub-line completely unsung
-      if (localSweep <= 0f) {
+      if (localFront <= 0f) {
         canvas.drawText(text, rawStart, rawEnd, lineLeft, baseline, inactivePaint);
         continue;
       }
 
       // Sub-line completely sung (solid bright white + bloom + upward float)
-      if (localSweep >= lineW + featherPx) {
+      if (localSolid >= lineW) {
         canvas.drawText(text, rawStart, rawEnd, lineLeft, baseline - liftPx, activePaint);
         continue;
       }
@@ -477,12 +740,13 @@ public class AppleLyricTextView extends View {
       // [lineLeft .. solidRight] -> solid sung + lifted
       // [solidRight .. featherEnd] -> smooth feathered LinearGradient + progressive upward float
       // [featherEnd .. lineRight] -> dim unsung at baseline
-      float featherEnd = lineLeft + localSweep;
-      float solidRight = featherEnd - featherPx;
+      float featherEnd = lineLeft + localFront;
+      float solidRight = lineLeft + localSolid;
+      float activeFeatherPx = Math.max(1f, featherEnd - solidRight);
 
       ensureUnitGradient();
       if (unitSweepGradient != null) {
-        shaderMatrix.setScale(featherPx, 1f);
+        shaderMatrix.setScale(activeFeatherPx, 1f);
         shaderMatrix.postTranslate(solidRight, 0f);
         unitSweepGradient.setLocalMatrix(shaderMatrix);
         sweepPaint.setShader(unitSweepGradient);
@@ -491,7 +755,7 @@ public class AppleLyricTextView extends View {
 
       // Safe BiDi/RTL fallback: draw feathered sub-line directly with single shader pass to avoid x-origin reorder
       if (layout.getParagraphDirection(l) < 0) {
-        float lineT = Math.max(0f, Math.min(1f, localSweep / (lineW + featherPx)));
+        float lineT = Math.max(0f, Math.min(1f, localFront / (lineW + activeFeatherPx)));
         float easeLineT = lineT * lineT * (3f - 2f * lineT);
         int dynGlowAlpha = Math.round(baseGlowAlpha * easeLineT);
         if (dynGlowAlpha > 2) {
@@ -566,7 +830,7 @@ public class AppleLyricTextView extends View {
           }
 
           float cx = (lo + hi) * 0.5f;
-          float t = Math.max(0f, Math.min(1f, (featherEnd - cx) / featherPx));
+          float t = Math.max(0f, Math.min(1f, (featherEnd - cx) / activeFeatherPx));
           float easeT = t * t * (3f - 2f * t);
           float charY = baseline - easeT * liftPx;
 
@@ -592,7 +856,7 @@ public class AppleLyricTextView extends View {
       sweepPaint.clearShadowLayer();
     }
 
-    if (isPlaying && progress < MAX_SWEEP_PROGRESS) {
+    if (isPlaying && progress < getMaxSweepProgress()) {
       scheduleNextFrame();
     }
   }

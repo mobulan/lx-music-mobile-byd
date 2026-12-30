@@ -65,6 +65,7 @@ export {
 
 export {
   setResource,
+  cancelPendingPlay,
   setPause,
   setPlay,
   setCurrentTime,
@@ -77,4 +78,6 @@ export {
   isEmpty,
   useBufferProgress,
   initTrackInfo,
+  prestageNextTrack,
+  clearPrestagedTrack,
 } from './utils'

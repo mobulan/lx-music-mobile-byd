@@ -15,9 +15,11 @@ import {
 import { getLocalFilePath } from '@/utils/music'
 import { readLyric, readPic } from '@/utils/localMediaMetadata'
 import {
+  getCachedLocalAudioPath,
   getCachedLocalFilePic,
   getCachedLyricSync,
   hasCachedLocalFilePic,
+  setCachedLocalAudioPath,
   setCachedLocalFilePic,
   setCachedLyric,
   setCachedPic,
@@ -81,9 +83,14 @@ export const getMusicUrl = async({ musicInfo, isRefresh, allowToggleSource = tru
   allowToggleSource?: boolean
 }): Promise<string> => {
   if (!isRefresh) {
+    const cachedPath = getCachedLocalAudioPath(musicInfo.id)
+    if (cachedPath && cachedPath === musicInfo.meta.filePath) return cachedPath
     const path = await getLocalFilePath(musicInfo)
     // console.log(path)
-    if (path) return path
+    if (path) {
+      setCachedLocalAudioPath(musicInfo.id, path)
+      return path
+    }
   }
 
   try {
@@ -232,9 +239,11 @@ export const getLyricInfo = async({ musicInfo, isRefresh, skipFileLyric, onToggl
 
   try {
     // eslint-disable-next-line @typescript-eslint/promise-function-async
-    return await getOnlineOtherSourceLyricByLocal(musicInfo, isRefresh).then(({ lyricInfo, isFromCache }) => {
+    return await getOnlineOtherSourceLyricByLocal(musicInfo, isRefresh).then(async({ lyricInfo, isFromCache }) => {
       if (!isFromCache) void saveLyric(musicInfo, lyricInfo)
-      return buildLyricInfo(lyricInfo)
+      const built = await buildLyricInfo(lyricInfo)
+      setCachedLyric(musicInfo.id, built)
+      return built
     })
   } catch {}
 
@@ -243,10 +252,11 @@ export const getLyricInfo = async({ musicInfo, isRefresh, skipFileLyric, onToggl
     return getOnlineOtherSourceLyricInfo({ musicInfos: [...otherSource], onToggleSource, isRefresh }).then(async({ lyricInfo, musicInfo: targetMusicInfo, isFromCache }) => {
       void saveLyric(musicInfo, lyricInfo)
 
-      if (isFromCache) return buildLyricInfo(lyricInfo)
-      void saveLyric(targetMusicInfo, lyricInfo)
+      if (!isFromCache) void saveLyric(targetMusicInfo, lyricInfo)
 
-      return buildLyricInfo(lyricInfo)
+      const built = await buildLyricInfo(lyricInfo)
+      setCachedLyric(musicInfo.id, built)
+      return built
     })
   })
 }

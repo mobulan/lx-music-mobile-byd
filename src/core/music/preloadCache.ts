@@ -4,11 +4,13 @@ type AnyTrack = LX.Music.MusicInfo | LX.Download.ListItem
 
 const MAX_PIC_ID_CACHE = 300
 const MAX_LOCAL_PATH_CACHE = 600
+const MAX_LOCAL_AUDIO_CACHE = 400
 const MAX_LYRIC_CACHE = 150
 const MAX_PREFETCHED_URIS = 200
 
 const picById = new Map<string, string>()
 const localPathPicCache = new Map<string, string>() // filePath -> 'file://...' or '' (no embedded cover)
+const localAudioPathById = new Map<string, string>() // musicId -> verified local audio path
 const lyricById = new Map<string, LX.Player.LyricInfo>()
 const prefetchedUris = new Set<string>()
 
@@ -107,6 +109,21 @@ export const setCachedLyric = (musicId: string | null | undefined, info: LX.Play
   lruSet(lyricById, musicId, info, MAX_LYRIC_CACHE)
 }
 
+export const getCachedLocalAudioPath = (musicId: string | null | undefined): string | null => {
+  if (!musicId) return null
+  return localAudioPathById.get(musicId) ?? null
+}
+
+export const setCachedLocalAudioPath = (musicId: string | null | undefined, path: string | null | undefined) => {
+  if (!musicId || !path) return
+  lruSet(localAudioPathById, musicId, path, MAX_LOCAL_AUDIO_CACHE)
+}
+
+export const evictCachedLocalAudioPath = (musicId: string | null | undefined) => {
+  if (!musicId) return
+  localAudioPathById.delete(musicId)
+}
+
 // --- Serialized low-priority ±2 neighbor preloader ---
 let preloadGen = 0
 let preloadDelayTimer: ReturnType<typeof setTimeout> | null = null
@@ -119,6 +136,7 @@ export interface NeighborPreloadTarget {
 export interface NeighborPreloadLoaders {
   loadPic: (musicInfo: AnyTrack, listId: string | null) => Promise<string>
   loadLyric: (musicInfo: AnyTrack) => Promise<LX.Player.LyricInfo | null>
+  loadLocalPath?: (musicInfo: AnyTrack) => Promise<string>
 }
 
 /**
@@ -166,6 +184,15 @@ export const scheduleNeighborPreload = (
           const lyric = await loaders.loadLyric(musicInfo).catch(() => null)
           if (gen !== preloadGen) return
           if (lyric?.lyric) setCachedLyric(musicInfo.id, lyric)
+        }
+
+        if (gen !== preloadGen) return
+
+        // 3. Verified local audio path cache (eliminates existsFile JNI round-trip on ±2 skips)
+        if (loaders.loadLocalPath && !getCachedLocalAudioPath(musicInfo.id)) {
+          const localPath = await loaders.loadLocalPath(musicInfo).catch(() => '')
+          if (gen !== preloadGen) return
+          if (localPath) setCachedLocalAudioPath(musicInfo.id, localPath)
         }
       }
     })()

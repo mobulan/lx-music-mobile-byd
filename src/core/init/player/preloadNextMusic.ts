@@ -1,10 +1,18 @@
 import { getLyricInfo, getMusicUrl, getPicPath } from '@/core/music'
-import { type NeighborPreloadLoaders, type NeighborPreloadTarget, scheduleNeighborPreload } from '@/core/music/preloadCache'
+import {
+  getCachedLocalAudioPath,
+  type NeighborPreloadLoaders,
+  type NeighborPreloadTarget,
+  scheduleNeighborPreload,
+  setCachedLocalAudioPath,
+} from '@/core/music/preloadCache'
 import { getNextPlayMusicInfo, resetRandomNextMusicInfo } from '@/core/player/player'
 import { playQueueEngine } from '@/plugins/playQueue'
 import { checkUrl } from '@/utils/request'
+import { getLocalFilePath } from '@/utils/music'
 import playerState from '@/store/player/state'
-import { isCached } from '@/plugins/player/utils'
+import settingState from '@/store/setting/state'
+import { clearPrestagedTrack, isCached, prestageNextTrack } from '@/plugins/player/utils'
 
 
 const preloadMusicInfo = {
@@ -42,6 +50,63 @@ const collectQueueNeighbors = (): NeighborPreloadTarget[] => {
 const neighborLoaders: NeighborPreloadLoaders = {
   loadPic: async(musicInfo, listId) => getPicPath({ musicInfo, listId }),
   loadLyric: async(musicInfo) => getLyricInfo({ musicInfo }),
+  loadLocalPath: async(musicInfo) => {
+    if ('source' in musicInfo && musicInfo.source === 'local') {
+      return await getLocalFilePath(musicInfo)
+    }
+    return ''
+  },
+}
+
+let prestageTimer: ReturnType<typeof setTimeout> | null = null
+let prestageGen = 0
+
+const scheduleNextLocalPrestage = (delayMs = 420) => {
+  const gen = ++prestageGen
+  if (prestageTimer != null) {
+    clearTimeout(prestageTimer)
+    prestageTimer = null
+  }
+  prestageTimer = setTimeout(() => {
+    prestageTimer = null
+    if (gen !== prestageGen || !global.lx.playerStatus.isInitialized) return
+    const playMode = settingState.setting['player.togglePlayMethod']
+    if (playMode === 'singleLoop' || playMode === 'none') {
+      clearPrestagedTrack()
+      return
+    }
+    const { queue, currentIndex } = playQueueEngine.getSnapshot()
+    const len = queue.length
+    if (len <= 1 || currentIndex < 0 || currentIndex >= len) {
+      clearPrestagedTrack()
+      return
+    }
+    // In random mode at end-of-round, advanceNext generates a fresh shuffle instead of wrapping to queue[0]
+    if (playMode === 'random' && currentIndex >= len - 1) {
+      clearPrestagedTrack()
+      return
+    }
+    const nextItem = playQueueEngine.peekNext(playMode)
+    const nextMusic = nextItem?.musicInfo
+    if (!nextMusic || !('source' in nextMusic) || nextMusic.source !== 'local') {
+      clearPrestagedTrack()
+      return
+    }
+    void (async() => {
+      const cached = getCachedLocalAudioPath(nextMusic.id)
+      let localPath = (cached && cached === nextMusic.meta.filePath) ? cached : ''
+      if (!localPath) {
+        localPath = await getLocalFilePath(nextMusic).catch(() => '')
+        if (localPath) setCachedLocalAudioPath(nextMusic.id, localPath)
+      }
+      if (gen !== prestageGen) return
+      if (localPath) {
+        prestageNextTrack(nextMusic, localPath)
+      } else {
+        clearPrestagedTrack()
+      }
+    })()
+  }, delayMs)
 }
 
 const triggerNeighborPreload = (delayMs = 360) => {
@@ -49,6 +114,7 @@ const triggerNeighborPreload = (delayMs = 360) => {
   if (targets.length > 0) {
     scheduleNeighborPreload(targets, neighborLoaders, delayMs)
   }
+  scheduleNextLocalPrestage(delayMs + 80)
 }
 
 const preloadNextMusicUrl = async(curTime: number) => {
@@ -84,6 +150,7 @@ export default () => {
 
   const handleConfigUpdated: typeof global.state_event.configUpdated = (keys) => {
     if (!keys.includes('player.togglePlayMethod')) return
+    clearPrestagedTrack()
     if (preloadMusicInfo.info && !preloadMusicInfo.info.isTempPlay) {
       resetRandomNextMusicInfo()
       preloadMusicInfo.info = null

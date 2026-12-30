@@ -22,6 +22,7 @@ interface NativeAppleLyricTextProps extends ViewProps {
   lineDurationMs?: number
   playbackRate?: number
   progressSync?: string
+  wordTimings?: string
 }
 
 export const isNativeLyricSweepSupported =
@@ -50,6 +51,7 @@ export interface AppleLyricTextProps {
   lineDurationMs: number
   playbackRate: number
   progressSync: string
+  wordTimings?: string
 }
 
 export const AppleLyricText = memo(({
@@ -68,6 +70,7 @@ export const AppleLyricText = memo(({
   lineDurationMs,
   playbackRate,
   progressSync,
+  wordTimings = '',
 }: AppleLyricTextProps) => {
   if (!NativeAppleLyricText) {
     return (
@@ -102,6 +105,7 @@ export const AppleLyricText = memo(({
       lineDurationMs={lineDurationMs}
       playbackRate={playbackRate}
       progressSync={progressSync}
+      wordTimings={wordTimings}
       style={{ width: '100%' }}
     />
   )

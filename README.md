@@ -1,117 +1,153 @@
-<p align="center"><a href="https://github.com/lyswhut/lx-music-mobile"><img width="200" src="https://github.com/lyswhut/lx-music-mobile/blob/master/doc/images/icon.png" alt="lx-music logo"></a></p>
-
-<h1 align="center">LX Music 移动版</h1>
-
 <p align="center">
-  <a href="https://github.com/lyswhut/lx-music-mobile/releases"><img src="https://img.shields.io/github/release/lyswhut/lx-music-mobile" alt="Release version"></a>
-  <a href="https://github.com/lyswhut/lx-music-mobile/actions/workflows/release.yml"><img src="https://github.com/lyswhut/lx-music-mobile/workflows/Build/badge.svg" alt="Build status"></a>
-  <a href="https://github.com/lyswhut/lx-music-mobile/actions/workflows/beta-pack.yml"><img src="https://github.com/lyswhut/lx-music-mobile/workflows/Build%20Beta/badge.svg" alt="Build status"></a>
-  <a href="https://github.com/facebook/react-native"><img src="https://img.shields.io/github/package-json/dependency-version/lyswhut/lx-music-mobile/react-native/master" alt="React native version"></a>
-  <!-- <a href="https://github.com/lyswhut/lx-music-mobile/releases"><img src="https://img.shields.io/github/downloads/lyswhut/lx-music-mobile/latest/total" alt="Downloads"></a> -->
-  <a href="https://github.com/lyswhut/lx-music-mobile/tree/dev"><img src="https://img.shields.io/github/package-json/v/lyswhut/lx-music-mobile/dev" alt="Dev branch version"></a>
-  <!-- <a href="https://github.com/lyswhut/lx-music-mobile/blob/master/LICENSE"><img src="https://img.shields.io/github/license/lyswhut/lx-music-mobile" alt="License"></a> -->
+  <img width="128" src="doc/images/icon.png" alt="LX Music BYD Logo">
 </p>
 
-<p align="center">一个基于 React Native 开发的音乐软件</p>
+<h1 align="center">LX Music 比亚迪车机版（Apple Music Style）</h1>
 
-## 说明
+<p align="center">
+  基于 <a href="https://github.com/lyswhut/lx-music-mobile">LX Music Mobile</a> 深度定制的比亚迪 DiLink 车机专属音乐播放器<br/>
+  原生支持 <b>三分屏 / 七分屏</b> · <b>Apple Music 级视觉与 60fps 动效</b> · <b>逐字节奏羽化歌词</b> · <b>无损 EBU R128 音量平衡</b>
+</p>
 
-所用技术栈：
-
-- React Native
-- Redux
-
-已支持的平台：
-
-- Android 5 及以上
-
-***注：目前没有计划支持 iOS 和 HarmonyOS NEXT**。*<br>
-*桌面版项目地址：<https://github.com/lyswhut/lx-music-desktop>*<br>
-*LX Music 项目发展调整与新项目计划：https://github.com/lyswhut/lx-music-desktop/issues/1912*
-
-软件变化请查看[更新日志](https://github.com/lyswhut/lx-music-mobile/blob/master/CHANGELOG.md)。
-
-软件下载请查看 [GitHub Releases](https://github.com/lyswhut/lx-music-mobile/releases)。
-
-使用常见问题请参阅[移动版常见问题](https://lyswhut.github.io/lx-music-doc/mobile/faq)。
-
-目前本项目的原始发布地址只有 [**GitHub**](https://github.com/lyswhut/lx-music-mobile/releases)，其他渠道均为第三方转载发布，与本项目无关！
-
-为了提高使用门槛，本软件内的默认设置、UI 操作不以新手友好为目标，所以使用前建议先根据你的喜好浏览调整一遍软件设置，阅读一遍[音乐播放列表机制](https://lyswhut.github.io/lx-music-doc/mobile/faq/playlist)。
-
-### 数据同步服务
-
-从 v1.0.0 起，我们发布了一个独立的[数据同步服务](https://github.com/lyswhut/lx-music-sync-server#readme)。如果你有服务器，可以将其部署到服务器上作为私人多端同步服务使用，详情看该项目说明。
-
-## 贡献代码
-
-本项目欢迎 PR，但为了 PR 能顺利合并，需要注意以下几点：
-
-- 对于添加新功能的 PR，建议在提交 PR 前先创建 Issue 进行说明，以确认该功能是否确实需要；
-- 对于修复 bug 的 PR，请提供修复前后的说明及重现方式；
-- 对于其他类型的 PR，则适当附上说明。
-
-贡献代码步骤：
-
-1. 参照[源码使用方法](https://lyswhut.github.io/lx-music-doc/mobile/use-source-code)设置开发环境；
-2. 克隆本仓库代码并切换至 `dev` 分支进行开发；
-3. 提交 PR 至 `dev` 分支。
-
-<!--
-## 用户界面
-
-<p><img width="100%" src="https://github.com/lyswhut/lx-music-mobile/blob/master/doc/images/app.png" alt="lx-music mobile UI"></p> -->
-
-## 项目协议
-
-本项目基于 [Apache License 2.0](https://github.com/lyswhut/lx-music-mobile/blob/master/LICENSE) 许可证发行，以下协议是对于 Apache License 2.0 的补充，如有冲突，以以下协议为准。
+<p align="center">
+  <img src="https://img.shields.io/badge/Base-LX%20Music%20v1.9.5--beta.0-2563eb" alt="Base Version">
+  <img src="https://img.shields.io/badge/Platform-BYD%20DiLink%20%2F%20Android-10b981" alt="Platform">
+  <img src="https://img.shields.io/badge/ABI-arm64--v8a-6366f1" alt="ABI">
+  <img src="https://img.shields.io/badge/License-Apache--2.0-f59e0b" alt="License">
+</p>
 
 ---
 
-*词语约定：本协议中的“本项目”指 LX Music（洛雪音乐）移动版项目；“使用者”指签署本协议的使用者；“官方音乐平台”指对本项目内置的包括酷我、酷狗、咪咕等音乐源的官方平台统称；“版权数据”指包括但不限于图像、音频、名字等在内的他人拥有所属版权的数据。*
+## 界面预览
 
-### 一、数据来源
+> 以下预览按比亚迪 15.6" DiLink（1920×1080）实车比例渲染，完整覆盖日常导航伴随的**三分屏**与沉浸式**七分屏**场景。
 
-1.1 本项目的各官方平台在线数据来源原理是从其公开服务器中拉取数据（与未登录状态在官方平台 APP 获取的数据相同），经过对数据简单地筛选与合并后进行展示，因此本项目不对数据的合法性、准确性负责。
-
-1.2 本项目本身没有获取某个音频数据的能力，本项目使用的在线音频数据来源来自软件设置内“自定义源”设置所选择的“源”返回的在线链接。例如播放某首歌，本项目所做的只是将希望播放的歌曲名、艺术家等信息传递给“源”，若“源”返回了一个链接，则本项目将认为这就是该歌曲的音频数据而进行使用，至于这是不是正确的音频数据本项目无法校验其准确性，所以使用本项目的过程中可能会出现希望播放的音频与实际播放的音频不对应或者无法播放的问题。
-
-1.3 本项目的非官方平台数据（例如“我的列表”内列表）来自使用者本地系统或者使用者连接的同步服务，本项目不对这些数据的合法性、准确性负责。
-
-### 二、版权数据
-
-2.1 使用本项目的过程中可能会产生版权数据。对于这些版权数据，本项目不拥有它们的所有权。为了避免侵权，使用者务必在 **24 小时内** 清除使用本项目的过程中所产生的版权数据。
-
-### 三、音乐平台别名
-
-3.1 本项目内的官方音乐平台别名为本项目内对官方音乐平台的一个称呼，不包含恶意。如果官方音乐平台觉得不妥，可联系本项目更改或移除。
-
-### 四、资源使用
-
-4.1 本项目内使用的部分包括但不限于字体、图片等资源来源于互联网。如果出现侵权可联系本项目移除。
-
-### 五、免责声明
-
-5.1 由于使用本项目产生的包括由于本协议或由于使用或无法使用本项目而引起的任何性质的任何直接、间接、特殊、偶然或结果性损害（包括但不限于因商誉损失、停工、计算机故障或故障引起的损害赔偿，或任何及所有其他商业损害或损失）由使用者负责。
-
-### 六、使用限制
-
-6.1 本项目完全免费，且开源发布于 GitHub 面向全世界人用作对技术的学习交流。本项目不对项目内的技术可能存在违反当地法律法规的行为作保证。
-
-6.2 **禁止在违反当地法律法规的情况下使用本项目。** 对于使用者在明知或不知当地法律法规不允许的情况下使用本项目所造成的任何违法违规行为由使用者承担，本项目不承担由此造成的任何直接、间接、特殊、偶然或结果性责任。
-
-### 七、版权保护
-
-7.1 音乐平台不易，请尊重版权，支持正版。
-
-### 八、非商业性质
-
-8.1 本项目仅用于对技术可行性的探索及研究，不接受任何商业（包括但不限于广告等）合作及捐赠。
-
-### 九、接受协议
-
-9.1 若你使用了本项目，即代表你接受本协议。
+| 七分屏 · 逐字节奏羽化歌词（左封右词） | 七分屏 · 预规划待播队列 & 历史管理 |
+| :---: | :---: |
+| ![七分屏歌词界面](doc/images/preview-7split-lyrics.png) | ![七分屏播放队列](doc/images/preview-7split-queue.png) |
+| **三分屏 · 伴随导航封面播放** | **三分屏 · 沉浸歌词与羽化呼出底栏** |
+| ![三分屏封面模式](doc/images/preview-3split-cover.png) | ![三分屏歌词模式](doc/images/preview-3split-lyrics.png) |
 
 ---
 
-若对此有疑问请 mail to: lyswhut+qq.com (请将 `+` 替换成 `@`)
+## 核心特性
+
+### 1. 比亚迪 DiLink 三分屏 / 七分屏原生适配
+- **全场景分屏解锁**：完整支持新版 DiLink 系统的**三分屏（右栏窄屏 + 高德地图 70% 导航）**、**七分屏（双栏大屏）**与全屏切换，内置 `BYD_SUPPORT_SPLIT_ACTIVITY` 元数据与分屏白名单包名（默认 `com.luna.music`，支持构建时自定义）。
+- **15.6" 1920×1080 实车人因排版**：针对驾驶位视距统一校准字体、行高、留白与触控热区，为系统顶部悬浮拖拽条预留安全间隙；锁稳车机专属 UI 缩放比例，修复车机冷重启后字号缩回微小尺寸的问题。
+- **高字号档位兼容**：设置侧边栏与横竖屏导航宽度自适应封顶，即使开启最大系统字号也不再出现裁切或溢出。
+
+### 2. Apple Music 级视觉重塑与 60fps 原生动效
+- **无缝动态氛围背景（`AmbientBackdrop`）**：A/B 双槽交叉淡入模糊引擎，根据专辑封面实时生成柔和氛围光晕，彻底消除分屏拼接黑线与切歌退化纯黑闪烁。
+- **原生 GPU 逐字节奏羽化歌词（`BYDLyricText`）**：
+  - 自动解析五大在线音源（酷狗 / QQ / 网易云 / 酷我 / 咪咕）抓取的 `lxlyric` 逐字时间轴，Android 原生 Canvas + Shader 以 60fps 驱动逐字羽化推进、柔和微光与 `-2dp` 上浮；
+  - 遇到停顿气口时精准定格并让已唱字句自然绽放，遇到无逐字时间轴的纯 LRC 歌词则无缝回退为平滑均匀羽化推进。
+- **零跳变连续波浪级联滚动（`LyricCascadeHelper`）**：在 Android UI 线程以连续曲线同步驱动容器滚动与逐行波浪交错位移，彻底根除切行闪烁与抖动；三分屏歌词界面支持自动隐退底栏，手指向下回滑早期歌词即可通过 10 阶抖动羽化遮罩（`BYDFeatherGradient`）优雅呼出。
+- **精致图标与切歌物理动效**：内置定制等线圆角矢量字体（`apple_music.ttf`）；复刻 Apple Music 三三角传送带切歌动画，并同步响应方向盘/车机物理切歌键；精简为 **列表循环 / 单曲循环 / 顺序播放 / 随机播放** 四种核心模式，配合无边框底栏、半透明 Liquid Glass 更多菜单与顶部轻提示 HUD。
+
+### 3. Apple Music 式预规划队列与超大曲库管理（`PlayQueue` 插件）
+- **预规划完整队列**：取代旧版“播一首再临时采样”的机制，在起播时即生成完整可见的待播队列，支持 **3000+ 首超大本地曲库完整持久化**，重启车机不再截断为 1000 首。
+- **高效车机交互**：待播列表优先显示本地内嵌/缓存专辑封面，支持**长按三横杠拖拽调序**、**顶部下拉手势直接切换至已播历史记录**、下一首插播、全局历史记录、全部歌曲与智能列表。
+
+### 4. 无损 EBU R128 音量平衡（Sound Check）
+- **广播级响度标准**：集成基于 ITU-R BS.1770-4 / EBU R128 标准的离线响度扫描与峰值保护分析，自动遍历全部播放列表（无 1000 首上限）。
+- **零音质损耗 DSP 管线**：通过原生 32-bit float PCM 音频处理器（`LoudnessGainProcessor` + `LoudnessGainBridge`）按单曲真峰值动态施加平滑增益，不破坏原始音频采样率与动态范围。开关与扫描进度收口于「设置」界面，保持播放器主界面纯粹极简。
+
+### 5. 极速切歌引擎（±2 邻居预加载 + 本地无冷启预装）
+- **±2 首多维预热（`preloadCache`）**：播放稳定后在后台低优先级预先提取并解码前后 ±2 首曲目的专辑封面（含 Fresco 内存位图预热）、在线/本地歌词与音频文件路径，切歌瞬间即达零灰框、零歌词空白。
+- **本地音轨热切换与队列预装（Pre-staging）**：本地曲目切换跳过破坏性的 `TrackPlayer.stop()` 冷销毁，并将下一首本地音轨提前预装进 ExoPlayer 播放队列；同时保留尾轨哨兵保护机制，100% 兼容 EBU R128 响度切换、单曲循环、顺序尾停与车机语音同步。
+
+### 6. 车机稳定守护与专属增强
+- **电池白名单与后台防失声守护**：优化前台服务、音频焦点与电池白名单检测逻辑，解决新版 DiLink 下播放数秒失声或切歌无声问题。
+- **比亚迪小迪语音 v2 深度集成**：原生接入车机语音控制（播放/暂停/上一首/下一首）并实时回传当前曲目与播放状态。
+- **蓝牙 / 通知栏标题锁定**：保留并增强“固定通知栏与蓝牙显示歌曲名和歌手（不被滚动歌词替换）”选项，车机仪表盘与悬浮窗信息始终清晰。
+
+---
+
+## 安装与使用指南
+
+### 安装前注意
+1. 本车机版默认采用 `com.luna.music` 作为分屏白名单包名以同时解锁新版 DiLink **三分屏与七分屏**权限。
+2. **如果车机已安装汽水音乐（包名同为 `com.luna.music`），请先卸载汽水音乐后再安装本 APK**，避免签名冲突导致安装失败。
+3. 支持直接覆盖升级同签名构建的后续版本，曲库、歌单、音量平衡扫描缓存与播放队列将自动保留。
+
+### 首次上车推荐配置
+- **后台保活**：在车机「应用管理 → 落雪音乐 → 电池/自启动」中允许后台运行与关联启动。
+- **音量平衡**：进入「设置 → 音量平衡」，开启开关后即可后台自动分析全部本地歌曲响度并实时生效。
+- **蓝牙歌词/标题**：如需在车机仪表盘始终显示歌名与歌手，确认「设置 → 播放设置 → 固定通知栏与蓝牙标题」保持开启。
+
+---
+
+## 本地源码构建（Linux / macOS / Windows）
+
+### 环境要求
+- **Node.js**：`>= 18`（推荐 Node 20 LTS）
+- **JDK**：JDK 17 或 JDK 21（`JAVA_HOME` 指向对应目录）
+- **Android SDK**：`compileSdk 36`、`build-tools 35.0.0`、`NDK 26.1.10909125`
+
+### 1. 安装依赖
+```bash
+npm install
+```
+> `postinstall` 会自动执行 `node scripts/patch-track-player.js` 以应用原生 `LoudnessGainProcessor` 与音频管线补丁。
+
+### 2. 配置发布签名
+在 `android/` 目录下创建 `keystore.properties`（已被 `.gitignore` 忽略，切勿提交到仓库）：
+```properties
+MYAPP_UPLOAD_STORE_FILE=your-release.keystore
+MYAPP_UPLOAD_KEY_ALIAS=your-key-alias
+MYAPP_UPLOAD_STORE_PASSWORD=your-store-password
+MYAPP_UPLOAD_KEY_PASSWORD=your-key-password
+```
+
+### 3. 构建 `arm64-v8a` Release APK（比亚迪车机推荐）
+```bash
+cd android
+./gradlew assembleRelease -PreactNativeArchitectures=arm64-v8a --no-daemon
+```
+构建产物位于：
+```text
+android/app/build/outputs/apk/release/lx-music-mobile-v1.9.5-beta.0-arm64-v8a.apk
+```
+如需自定义分屏包名（例如编译普通独立包名版本），可附加 `-PbydPackageId=...` 参数：
+```bash
+./gradlew assembleRelease -PreactNativeArchitectures=arm64-v8a -PbydPackageId=cn.toside.music.mobile --no-daemon
+```
+
+---
+
+## 核心魔改模块速览
+
+```text
+src/
+├── screens/PlayDetail/AppleMusic/   # Apple Music 播放主界面、三分/七分屏布局、逐字歌词与动效
+│   ├── AmbientBackdrop.tsx          # A/B 双槽无缝模糊动态背景
+│   ├── AppleControls.tsx            # 播控栏、三三角切歌动效、4 模式极简底栏与 HUD
+│   ├── AppleLyricView.tsx           # 逐字歌词容器、原生态波浪滚动与三分屏羽化底栏
+│   ├── lxLyricParser.ts             # 五大在线源 lxlyric 逐字时间轴解析与严格对齐
+│   └── motionCurves.ts              # 60fps 动效曲线与切歌物理参数
+├── plugins/
+│   ├── playQueue/                   # Apple Music 式预规划队列引擎、持久化与拖拽重排
+│   ├── loudness/                    # EBU R128 / ITU-R BS.1770-4 全曲库响度扫描与调度
+│   └── player/                      # TrackPlayer 队列预装、本地热切换与事件守护
+├── core/music/preloadCache.ts       # ±2 曲目封面 / 位图 / 歌词 / 路径 LRU 预加载缓存
+└── components/common/               # AppleLyricText / FeatherGradient / AppleIcon 原生封装
+
+android/app/src/main/java/cn/toside/music/mobile/
+├── utils/
+│   ├── AppleLyricTextView.java      # 60fps 原生逐字羽化推进 + 气口停顿绽放 + 微光上浮
+│   ├── LyricCascadeHelper.java      # Android UI 线程零跳变连续波浪级联滚动
+│   └── FeatherGradientViewManager.java  # 10 阶抖动平滑羽化渐变视图
+└── ...                              # BYD Voice v2、AudioGuard 与原生 DSP 桥接
+```
+
+---
+
+## 致谢与项目协议
+
+本项目基于开源项目 **[lyswhut/lx-music-mobile](https://github.com/lyswhut/lx-music-mobile)** 进行二次开发，遵循 **[Apache License 2.0](LICENSE)** 许可证及上游 LX Music 补充协议：
+
+1. 本项目仅用于个人学习、车机交互体验探索与技术交流，**完全免费、开源、无任何商业用途**。
+2. 本项目本身不内置、不提供任何受版权保护的在线音频资源，音频与歌词数据来源均由使用者自行配置的本地文件或第三方自定义源提供。
+3. 使用者应严格遵守所在地区法律法规并尊重音乐版权；因使用本软件产生的任何版权或合规责任由使用者自行承担。
+4. 感谢 **lyswhut** 及 LX Music 开源社区的长期贡献。

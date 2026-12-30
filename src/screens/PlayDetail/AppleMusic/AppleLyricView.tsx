@@ -15,8 +15,9 @@ import {
   View,
 } from 'react-native'
 import { type Line, useLrcPlay, useLrcSet } from '@/plugins/lyric'
+import { getPosition } from '@/plugins/player'
 import { useSettingValue } from '@/store/setting/hook'
-import { useProgress } from '@/store/player/hook'
+import { usePlayerMusicInfo, useProgress } from '@/store/player/hook'
 import { AppleIcon } from '@/components/common/AppleIcon'
 import { AppleLyricText } from '@/components/common/AppleLyricText'
 import { BlurBox, isHardwareBlurSupported } from '@/components/common/BlurBox'
@@ -26,6 +27,7 @@ import { setSpText } from '@/utils/pixelRatio'
 import { cancelCascadeScrollLyric, cascadeScrollLyric } from '@/utils/nativeModules/utils'
 import { useApplePalette } from './AmbientBackdrop'
 import { useSettledIsPlay } from './AppleControls'
+import { type LineWordTiming, mapLxLyricWordTimings, WORD_SWEEP_TAIL_MS } from './lxLyricParser'
 
 type FlatListType = FlatListProps<Line>
 type LyricAlign = 'left' | 'center' | 'right'
@@ -45,6 +47,18 @@ const computeEffectiveLineDurationMs = (lines: Line[], index: number): number =>
   const charCount = Math.max(4, cur.text.trim().length)
   const naturalCapMs = Math.max(2600, Math.min(11500, charCount * 460))
   return Math.max(900, Math.min(rawGapMs * 0.94, naturalCapMs))
+}
+
+const getLineDurationMs = (
+  lines: Line[],
+  wordTimingsMap: Array<LineWordTiming | null>,
+  index: number,
+): number => {
+  const wt = wordTimingsMap[index]
+  if (wt && wt.totalMs > 0) {
+    return Math.max(400, wt.totalMs + WORD_SWEEP_TAIL_MS)
+  }
+  return computeEffectiveLineDurationMs(lines, index)
 }
 
 const IntroDots = memo(({ color }: { color: string }) => {
@@ -106,6 +120,7 @@ interface LineRowProps {
   playbackRate: number
   lineDurationMs: number
   progressSync: string
+  wordTimings: string
   fontSize: number
   align: LyricAlign
   compact: boolean
@@ -133,6 +148,7 @@ const AppleLyricLine = memo(({
   playbackRate,
   lineDurationMs,
   progressSync,
+  wordTimings,
   fontSize,
   align,
   compact,
@@ -266,6 +282,7 @@ const AppleLyricLine = memo(({
                 lineDurationMs={lineDurationMs}
                 playbackRate={playbackRate}
                 progressSync={progressSync}
+                wordTimings={wordTimings}
               />
               {line.extendedLyrics.map((ext, idx) => (
                 <Text
@@ -301,6 +318,7 @@ const AppleLyricLine = memo(({
     prev.playbackRate === next.playbackRate &&
     prev.lineDurationMs === next.lineDurationMs &&
     prev.progressSync === next.progressSync &&
+    prev.wordTimings === next.wordTimings &&
     prev.fontSize === next.fontSize &&
     prev.align === next.align &&
     prev.compact === next.compact &&
@@ -323,6 +341,7 @@ export default memo(({
   onHasLyricsChange?: (hasLyrics: boolean) => void
 }) => {
   const palette = useApplePalette()
+  const musicInfo = usePlayerMusicInfo()
   const lyricLines = useLrcSet()
   const { line: rawActiveLine, text: activeText } = useLrcPlay()
   const settledIsPlay = useSettledIsPlay()
@@ -331,11 +350,40 @@ export default memo(({
   const horizontalSettingSize = useSettingValue('playDetail.horizontal.style.lrcFontSize')
   const lyricAlign = useSettingValue('playDetail.style.align') || 'left'
 
+  const wordTimingsMap = useMemo(
+    () => mapLxLyricWordTimings(musicInfo.lxlrc, lyricLines),
+    [musicInfo.lxlrc, lyricLines],
+  )
+  const wordTimingsMapRef = useRef(wordTimingsMap)
+  wordTimingsMapRef.current = wordTimingsMap
+
   const firstLineTime = lyricLines.length > 0 ? lyricLines[0].time : 0
-  // Prevent line 0 from prematurely sweeping during instrumental intros before firstLineTime
-  const isPreIntro = rawActiveLine === 0 && !activeText && firstLineTime > 600 &&
-    playerState.progress.nowPlayTime * 1000 < firstLineTime - 350
-  const activeLine = isPreIntro ? -1 : rawActiveLine
+  // Gate line 0 during instrumental intros even when lrc-file-parser emits onPlay(0, text) at t=0
+  const [introGated, setIntroGated] = useState(false)
+  const [introSeekRev, setIntroSeekRev] = useState(0)
+
+  useEffect(() => {
+    if (rawActiveLine !== 0 || firstLineTime <= 800) {
+      setIntroGated(false)
+      return
+    }
+    const nowMs = playerState.progress.nowPlayTime * 1000
+    const remainMs = firstLineTime - nowMs
+    if (remainMs <= 350) {
+      setIntroGated(false)
+      return
+    }
+    setIntroGated(true)
+    if (!settledIsPlay) return
+    const rate = playbackRate > 0.1 ? playbackRate : 1
+    const delayMs = Math.max(30, Math.round((remainMs - 60) / rate))
+    const timer = setTimeout(() => {
+      setIntroGated(false)
+    }, delayMs)
+    return () => { clearTimeout(timer) }
+  }, [rawActiveLine, firstLineTime, settledIsPlay, playbackRate, lyricLines, introSeekRev])
+
+  const activeLine = (rawActiveLine === 0 && introGated) ? -1 : rawActiveLine
 
   const useCascadeScroll = lyricLines.length > 0 && lyricLines.length <= MAX_SCROLLVIEW_LINES
 
@@ -349,6 +397,7 @@ export default memo(({
   const touchTriggeredRef = useRef<'none' | 'earlier' | 'later'>('none')
   const prevActiveRef = useRef(-1)
   const syncSeqRef = useRef(0)
+  const recentSeekRef = useRef<{ timeMs: number, at: number } | null>(null)
 
   const isUserScrollingRef = useRef(false)
   const resumeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -386,18 +435,33 @@ export default memo(({
     [viewportHeight, bottomInset],
   )
 
-  const syncActiveSweep = useCallback((idx: number, currentTimeMs?: number) => {
-    if (idx < 0 || idx >= lyricLinesRef.current.length) return
-    const curLine = lyricLinesRef.current[idx]
-    const durMs = computeEffectiveLineDurationMs(lyricLinesRef.current, idx)
+  const syncActiveSweep = useCallback((idx: number, currentTimeMs?: number, isSequentialAdvance = false) => {
+    const lines = lyricLinesRef.current
+    if (idx < 0 || idx >= lines.length) return
+    const curLine = lines[idx]
+    const timings = wordTimingsMapRef.current
+    const durMs = getLineDurationMs(lines, timings, idx)
     const nowMs = currentTimeMs ?? (playerState.progress.nowPlayTime * 1000)
     const deltaMs = nowMs - curLine.time
-    // On normal sequential line transition (within 550ms of line start), start sweep crisply at 0
-    const initialProg = (currentTimeMs == null && deltaMs >= -350 && deltaMs <= 550)
+    // Sequential line transitions triggered by lrc-file-parser's rAF clock start crisply at 0
+    // (avoiding 1s nowPlayTime polling quantization jitter).
+    const initialProg = (currentTimeMs == null && (isSequentialAdvance || (deltaMs >= -350 && deltaMs <= 550)))
       ? 0
       : Math.max(0, Math.min(0.98, deltaMs / durMs))
     syncSeqRef.current += 1
     setActiveProgressSync({ line: idx, sync: `${syncSeqRef.current}:${initialProg.toFixed(4)}` })
+
+    // When opening lyrics mid-line with beat-exact word timings, refine to exact native audio position
+    if (currentTimeMs == null && !isSequentialAdvance && timings[idx]) {
+      void getPosition().then((posSec) => {
+        if (activeLineRef.current !== idx || lyricLinesRef.current !== lines) return
+        const exactDelta = posSec * 1000 - curLine.time
+        if (exactDelta < -250) return
+        const exactProg = Math.max(0, Math.min(0.98, exactDelta / durMs))
+        syncSeqRef.current += 1
+        setActiveProgressSync({ line: idx, sync: `${syncSeqRef.current}:${exactProg.toFixed(4)}` })
+      }).catch(() => {})
+    }
   }, [])
 
   // Snap feathered sweep immediately to whichever lyric line owns the seeked timestamp
@@ -406,15 +470,17 @@ export default memo(({
       const lines = lyricLinesRef.current
       if (!lines.length) return
       const timeMs = timeSec * 1000
+      recentSeekRef.current = { timeMs, at: Date.now() }
+      setIntroSeekRev(v => v + 1)
       let targetIdx = -1
       for (let i = lines.length - 1; i >= 0; i--) {
-        if (timeMs >= lines[i].time - 200) {
+        if (timeMs >= lines[i].time - 30) {
           targetIdx = i
           break
         }
       }
       if (targetIdx >= 0) {
-        syncActiveSweep(targetIdx, timeMs)
+        syncActiveSweep(targetIdx, timeMs, false)
       }
     }
     global.app_event.on('setProgress', handleExternalSeek)
@@ -534,7 +600,15 @@ export default memo(({
     const prev = prevActiveRef.current
     prevActiveRef.current = activeLine
     if (activeLine < 0) return
-    syncActiveSweep(activeLine)
+    const recentSeek = recentSeekRef.current
+    const isPostSeek = recentSeek != null && (Date.now() - recentSeek.at) < 900
+    if (isPostSeek) {
+      // Preserve exact mid-line seek progress instead of treating seek to prev+1 as a sequential 0% start
+      syncActiveSweep(activeLine, recentSeek.timeMs, false)
+    } else {
+      const isSequentialAdvance = prev >= 0 && activeLine === prev + 1
+      syncActiveSweep(activeLine, undefined, isSequentialAdvance)
+    }
     if (isUserScrollingRef.current) return
     const shouldWave = prev >= 0 && prev !== activeLine
     scrollToLine(activeLine, true, shouldWave)
@@ -602,7 +676,8 @@ export default memo(({
       clearTimeout(resumeTimerRef.current)
       resumeTimerRef.current = null
     }
-    syncActiveSweep(idx, timeSec * 1000)
+    recentSeekRef.current = { timeMs: timeSec * 1000, at: Date.now() }
+    syncActiveSweep(idx, timeSec * 1000, false)
     global.app_event.setProgress(timeSec)
     scrollToLine(idx, true, true)
   }, [scrollToLine, syncActiveSweep])
@@ -622,7 +697,8 @@ export default memo(({
   const renderFlatItem: NonNullable<FlatListType['renderItem']> = useCallback(({ item, index }) => {
     const isAct = index === activeLine
     const dist = activeLine < 0 ? Math.min(3, index) : Math.min(3, Math.abs(index - activeLine))
-    const durMs = isAct ? computeEffectiveLineDurationMs(lyricLines, index) : 4000
+    const durMs = isAct ? getLineDurationMs(lyricLines, wordTimingsMap, index) : 4000
+    const wtEncoded = isAct ? (wordTimingsMap[index]?.encoded ?? '') : ''
     return (
       <AppleLyricLine
         line={item}
@@ -635,6 +711,7 @@ export default memo(({
         playbackRate={playbackRate}
         lineDurationMs={durMs}
         progressSync={isAct && activeProgressSync.line === index ? activeProgressSync.sync : '0:0'}
+        wordTimings={wtEncoded}
         fontSize={fontSize}
         align={lyricAlign}
         compact={compact}
@@ -645,7 +722,7 @@ export default memo(({
         onSeek={handleSeek}
       />
     )
-  }, [activeLine, lyricLines, isBrowsing, settledIsPlay, playbackRate, activeProgressSync, fontSize, lyricAlign, compact, palette.isDark, palette.ink, palette.inkSub, palette.surfaceCard, handleSeek])
+  }, [activeLine, lyricLines, wordTimingsMap, isBrowsing, settledIsPlay, playbackRate, activeProgressSync, fontSize, lyricAlign, compact, palette.isDark, palette.ink, palette.inkSub, palette.surfaceCard, handleSeek])
 
   const headerSpacer = useMemo(() => (
     <View style={{ minHeight: topSpacerHeight, justifyContent: 'flex-end' }}>
@@ -694,7 +771,8 @@ export default memo(({
                 {lyricLines.map((item, index) => {
                   const isAct = index === activeLine
                   const dist = activeLine < 0 ? Math.min(3, index) : Math.min(3, Math.abs(index - activeLine))
-                  const durMs = isAct ? computeEffectiveLineDurationMs(lyricLines, index) : 4000
+                  const durMs = isAct ? getLineDurationMs(lyricLines, wordTimingsMap, index) : 4000
+                  const wtEncoded = isAct ? (wordTimingsMap[index]?.encoded ?? '') : ''
                   return (
                     <AppleLyricLine
                       key={`${index}_${item.time}`}
@@ -708,6 +786,7 @@ export default memo(({
                       playbackRate={playbackRate}
                       lineDurationMs={durMs}
                       progressSync={isAct && activeProgressSync.line === index ? activeProgressSync.sync : '0:0'}
+                      wordTimings={wtEncoded}
                       fontSize={fontSize}
                       align={lyricAlign}
                       compact={compact}
