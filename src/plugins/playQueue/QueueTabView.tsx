@@ -4,6 +4,9 @@ import {
   type CellRendererProps,
   Easing,
   FlatList,
+  type GestureResponderEvent,
+  type NativeScrollEvent,
+  type NativeSyntheticEvent,
   PanResponder,
   StyleSheet,
   TouchableOpacity,
@@ -197,13 +200,14 @@ const QueueTrackRow = memo(({
         >
           <TrackThumb
             picUrl={info.meta?.picUrl}
+            filePath={info.source === 'local' ? info.meta?.filePath : undefined}
             name={info.name}
             size={thumbSize}
             radius={thumbRadius}
           />
           <View style={styles.infoBox}>
             <Text
-              size={compact ? 13.5 : 14.5}
+              size={compact ? 11 : 12}
               color={palette.ink}
               style={styles.trackTitle}
               numberOfLines={1}
@@ -211,7 +215,7 @@ const QueueTrackRow = memo(({
               {info.name}
             </Text>
             <Text
-              size={compact ? 11.5 : 12.5}
+              size={compact ? 9 : 10}
               color={palette.inkSub}
               style={styles.trackArtist}
               numberOfLines={1}
@@ -230,7 +234,7 @@ const QueueTrackRow = memo(({
             >
               <AppleIcon
                 name="drag"
-                size={compact ? 15 : 16}
+                size={compact ? 18 : 19.5}
                 color={isDraggingThis || isExpanded ? palette.ink : palette.inkMuted}
               />
             </View>
@@ -253,7 +257,7 @@ const QueueTrackRow = memo(({
                     toast(`下一首：${info.name}`)
                   }}
                 >
-                  <AppleIcon name="pin-top" size={14} color={palette.ink} />
+                  <AppleIcon name="pin-top" size={16} color={palette.ink} />
                 </TouchableOpacity>
                 )
               : null}
@@ -267,7 +271,7 @@ const QueueTrackRow = memo(({
                     playQueueEngine.moveItem(row.queueIndex, targetIdx)
                   }}
                 >
-                  <AppleIcon name="arrow-up" size={14} color={palette.ink} />
+                  <AppleIcon name="arrow-up" size={16} color={palette.ink} />
                 </TouchableOpacity>
                 )
               : null}
@@ -281,7 +285,7 @@ const QueueTrackRow = memo(({
                     playQueueEngine.moveItem(row.queueIndex, targetIdx)
                   }}
                 >
-                  <AppleIcon name="arrow-down" size={14} color={palette.ink} />
+                  <AppleIcon name="arrow-down" size={16} color={palette.ink} />
                 </TouchableOpacity>
                 )
               : null}
@@ -293,7 +297,7 @@ const QueueTrackRow = memo(({
                 playQueueEngine.removeItem(row.queueIndex)
               }}
             >
-              <AppleIcon name="trash" size={14} color={palette.accent} />
+              <AppleIcon name="trash" size={16} color={palette.accent} />
             </TouchableOpacity>
           </View>
           )
@@ -314,10 +318,12 @@ export default memo(({ compact = false }: { compact?: boolean }) => {
   const dragSessionRef = useRef<ActiveDragState | null>(null)
   const draggingUidRef = useRef<string | null>(null)
   draggingUidRef.current = dragState?.uid ?? null
+  const scrollOffsetRef = useRef(0)
+  const pullStartYRef = useRef<number | null>(null)
 
-  const rowHeight = compact ? 48 : 54
-  const thumbSize = compact ? 38 : 42
-  const thumbRadius = compact ? 6 : 7
+  const rowHeight = compact ? 54 : 62
+  const thumbSize = compact ? 40 : 46
+  const thumbRadius = compact ? 6 : 8
 
   const abortDrag = useCallback(() => {
     if (!dragSessionRef.current) return
@@ -349,6 +355,7 @@ export default memo(({ compact = false }: { compact?: boolean }) => {
   }, [])
 
   const handleGrant = useCallback((uid: string) => {
+    pullStartYRef.current = null
     // Collapse any OTHER expanded row immediately before dy movement begins
     setExpandedUid(prev => (prev && prev !== uid ? null : prev))
   }, [])
@@ -409,6 +416,37 @@ export default memo(({ compact = false }: { compact?: boolean }) => {
       dragTranslateY.stopAnimation()
     }
   }, [dragTranslateY])
+
+  const playedCount = useMemo(() => (currentIndex > 0 ? Math.min(currentIndex, queue.length) : 0), [currentIndex, queue.length])
+
+  const handleListScroll = useCallback((e: NativeSyntheticEvent<NativeScrollEvent>) => {
+    scrollOffsetRef.current = e.nativeEvent.contentOffset.y
+  }, [])
+
+  const handleListTouchStart = useCallback((e: GestureResponderEvent) => {
+    if (!showPlayed && playedCount > 0 && scrollOffsetRef.current <= 4 && !dragSessionRef.current) {
+      pullStartYRef.current = e.nativeEvent.pageY
+    } else {
+      pullStartYRef.current = null
+    }
+  }, [showPlayed, playedCount])
+
+  const handleListTouchMove = useCallback((e: GestureResponderEvent) => {
+    if (pullStartYRef.current === null || showPlayed || dragSessionRef.current) return
+    if (scrollOffsetRef.current > 4) {
+      pullStartYRef.current = null
+      return
+    }
+    const dy = e.nativeEvent.pageY - pullStartYRef.current
+    if (dy > 42) {
+      pullStartYRef.current = null
+      setShowPlayed(true)
+    }
+  }, [showPlayed])
+
+  const handleListTouchEnd = useCallback(() => {
+    pullStartYRef.current = null
+  }, [])
 
   const rows = useMemo<FlatRow[]>(() => {
     const out: FlatRow[] = []
@@ -525,28 +563,31 @@ export default memo(({ compact = false }: { compact?: boolean }) => {
       return (
         <TouchableOpacity
           style={styles.playedChevronBtn}
+          hitSlop={{ top: 6, bottom: 6, left: 24, right: 24 }}
           activeOpacity={0.6}
           onPress={() => { setShowPlayed(v => !v) }}
         >
-          <AppleIcon
-            name={showPlayed ? 'chevron-up' : 'chevron-down'}
-            size={14}
-            color={palette.inkMuted}
-          />
+          <View style={[styles.playedChevronPill, { backgroundColor: palette.pillSubtleBg }]}>
+            <AppleIcon
+              name={showPlayed ? 'chevron-up' : 'chevron-down'}
+              size={15}
+              color={palette.inkSub}
+            />
+          </View>
         </TouchableOpacity>
       )
     }
 
     if (row.kind === 'section') {
       return (
-        <View style={[styles.sectionHeader, { paddingHorizontal: compact ? 16 : 20 }]}>
+        <View style={[styles.sectionHeader, { paddingHorizontal: compact ? 16 : 22 }]}>
           <View style={styles.sectionTitleWrap}>
-            <Text size={compact ? 14 : 15} color={palette.ink} style={styles.sectionTitle} numberOfLines={1}>
+            <Text size={compact ? 12 : 13} color={palette.ink} style={styles.sectionTitle} numberOfLines={1}>
               {row.title}
             </Text>
             {row.subtitle
               ? (
-                <Text size={11.5} color={palette.inkMuted} style={styles.sectionSub} numberOfLines={1}>
+                <Text size={9.5} color={palette.inkMuted} style={styles.sectionSub} numberOfLines={1}>
                   {row.subtitle}
                 </Text>
                 )
@@ -560,7 +601,7 @@ export default memo(({ compact = false }: { compact?: boolean }) => {
                 activeOpacity={0.6}
                 onPress={row.onAction}
               >
-                <AppleIcon name={row.icon} size={15} color={palette.inkSub} />
+                <AppleIcon name={row.icon} size={18} color={palette.inkSub} />
               </TouchableOpacity>
               )
             : null}
@@ -606,6 +647,7 @@ export default memo(({ compact = false }: { compact?: boolean }) => {
     palette.ink,
     palette.inkSub,
     palette.inkMuted,
+    palette.pillSubtleBg,
     compact,
     dragState,
     rowHeight,
@@ -624,40 +666,60 @@ export default memo(({ compact = false }: { compact?: boolean }) => {
   if (rows.length === 0) {
     return (
       <View style={styles.emptyBox}>
-        <Text size={13.5} color={palette.inkMuted}>暂无待播曲目</Text>
+        <Text size={11.5} color={palette.inkMuted}>暂无待播曲目</Text>
       </View>
     )
   }
 
   return (
-    <FlatList
-      data={rows}
-      extraData={dragState?.uid}
-      keyExtractor={item => item.key}
-      renderItem={renderRow}
-      CellRendererComponent={renderCell}
-      scrollEnabled={dragState === null}
-      showsVerticalScrollIndicator={false}
-      fadingEdgeLength={56}
-      contentContainerStyle={styles.listContent}
-      initialNumToRender={16}
-      maxToRenderPerBatch={16}
-      windowSize={7}
-      removeClippedSubviews={false}
-    />
+    <View
+      style={styles.listWrap}
+      onTouchStart={handleListTouchStart}
+      onTouchMove={handleListTouchMove}
+      onTouchEnd={handleListTouchEnd}
+      onTouchCancel={handleListTouchEnd}
+    >
+      <FlatList
+        data={rows}
+        extraData={dragState?.uid}
+        keyExtractor={item => item.key}
+        renderItem={renderRow}
+        CellRendererComponent={renderCell}
+        scrollEnabled={dragState === null}
+        onScroll={handleListScroll}
+        scrollEventThrottle={32}
+        showsVerticalScrollIndicator={false}
+        fadingEdgeLength={56}
+        contentContainerStyle={styles.listContent}
+        initialNumToRender={16}
+        maxToRenderPerBatch={16}
+        windowSize={7}
+        removeClippedSubviews={false}
+      />
+    </View>
   )
 })
 
 const styles = StyleSheet.create({
+  listWrap: {
+    flex: 1,
+  },
   listContent: {
-    paddingBottom: 14,
+    paddingBottom: 16,
   },
   elevatedCell: {
     zIndex: 30,
     elevation: 10,
   },
   playedChevronBtn: {
+    height: 28,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  playedChevronPill: {
+    width: 44,
     height: 20,
+    borderRadius: 10,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -665,8 +727,8 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingTop: 4,
-    paddingBottom: 4,
+    paddingTop: 6,
+    paddingBottom: 6,
   },
   sectionTitleWrap: {
     flex: 1,
@@ -677,12 +739,12 @@ const styles = StyleSheet.create({
     letterSpacing: -0.2,
   },
   sectionSub: {
-    marginTop: 1,
+    marginTop: 2,
     fontWeight: '500',
   },
   sectionIconBtn: {
-    width: 30,
-    height: 28,
+    width: 34,
+    height: 32,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -692,8 +754,8 @@ const styles = StyleSheet.create({
   rowMainWrap: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingLeft: 8,
-    paddingRight: 2,
+    paddingLeft: 10,
+    paddingRight: 4,
   },
   rowTapArea: {
     flex: 1,
@@ -705,18 +767,19 @@ const styles = StyleSheet.create({
   infoBox: {
     flex: 1,
     minWidth: 0,
-    marginLeft: 10,
-    paddingRight: 4,
+    marginLeft: 12,
+    paddingRight: 6,
+    justifyContent: 'center',
   },
   trackTitle: {
     fontWeight: '600',
     letterSpacing: -0.15,
   },
   trackArtist: {
-    marginTop: 1.5,
+    marginTop: 2,
   },
   dragHandle: {
-    width: 38,
+    width: 42,
     alignItems: 'center',
     justifyContent: 'center',
     flexShrink: 0,
@@ -725,15 +788,15 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'flex-end',
-    gap: 8,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
+    gap: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
     borderTopWidth: StyleSheet.hairlineWidth,
   },
   drawerIconBtn: {
-    width: 34,
-    height: 28,
-    borderRadius: 14,
+    width: 38,
+    height: 32,
+    borderRadius: 16,
     alignItems: 'center',
     justifyContent: 'center',
   },

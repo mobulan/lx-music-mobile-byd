@@ -95,22 +95,23 @@ export default memo(({
     }
   }, [])
 
+  const topInset = Math.max(statusBarHeight, 34)
   const coverSize = artBoxSize.width > 0 && artBoxSize.height > 0
-    ? Math.min(350, Math.floor(Math.min(artBoxSize.width - HORIZONTAL_INSET * 2, artBoxSize.height - 16)))
+    ? Math.min(360, Math.floor(Math.min(artBoxSize.width - HORIZONTAL_INSET * 2, artBoxSize.height - 12)))
     : 0
 
   return (
-    <View style={{ ...styles.container, paddingTop: statusBarHeight }}>
+    <View style={{ ...styles.container, paddingTop: topInset }}>
       {/* Left Pane (44%): Apple Music iPad / macOS artwork + bold metadata + transport */}
       <View style={styles.leftPane}>
         <View style={styles.leftTopBar} nativeID={NAV_SHEAR_NATIVE_IDS.playDetail_header}>
           <TouchableOpacity
             style={styles.backBtn}
-            hitSlop={{ top: 10, bottom: 10, left: 10, right: 12 }}
+            hitSlop={{ top: 12, bottom: 12, left: 12, right: 16 }}
             activeOpacity={0.55}
             onPress={handleBack}
           >
-            <AppleIcon name="back" size={22} color={palette.inkSub} />
+            <AppleIcon name="back" size={25} color={palette.inkSub} />
           </TouchableOpacity>
         </View>
 
@@ -145,17 +146,14 @@ export default memo(({
         </View>
       </View>
 
-      {/* Subtle inset vertical divider */}
-      <View style={[styles.subtleDivider, { backgroundColor: palette.hairline }]} />
-
-      {/* Right Pane (56%): GPU-blurred Lyrics OR Apple Music Queue */}
+      {/* Right Pane (56%): GPU-blurred Lyrics OR Apple Music Queue (seamless backdrop, no harsh center line) */}
       <Animated.View style={[styles.rightPane, { opacity: paneFade }]}>
         {rightPane === 'queue'
           ? (
             <QueuePanel
               initialTab="queue"
               embedded
-              compact={windowSize.width < 920}
+              compact={windowSize.width < 820}
             />
             )
           : <AppleLyricView />}
@@ -175,14 +173,14 @@ const styles = StyleSheet.create({
     paddingBottom: 6,
   },
   leftTopBar: {
-    height: 36,
+    height: 40,
     flexDirection: 'row',
     alignItems: 'center',
     paddingHorizontal: 10,
   },
   backBtn: {
-    width: 38,
-    height: 34,
+    width: 46,
+    height: 40,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -204,10 +202,6 @@ const styles = StyleSheet.create({
   leftControls: {
     flexGrow: 0,
     flexShrink: 0,
-  },
-  subtleDivider: {
-    width: StyleSheet.hairlineWidth,
-    marginVertical: 26,
   },
   rightPane: {
     flex: 1,

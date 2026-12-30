@@ -62,8 +62,8 @@ const CapsulePill = memo(({
         style={[
           styles.capsulePill,
           {
-            height: compact ? 28 : 31,
-            borderRadius: compact ? 14 : 15.5,
+            height: compact ? 32 : 36,
+            borderRadius: compact ? 16 : 18,
             backgroundColor: active ? activeBg : inactiveBg,
             transform: [{ scale }],
           },
@@ -71,7 +71,7 @@ const CapsulePill = memo(({
       >
         <AppleIcon
           name={icon}
-          size={compact ? 14.5 : 15.5}
+          size={compact ? 18 : 20}
           color={active ? activeColor : inactiveColor}
         />
       </Animated.View>
@@ -200,14 +200,14 @@ export default memo(({
 
   return (
     <View style={[styles.container, { backgroundColor: containerBg }]}>
-      {/* Top 4 Sleek Flat Apple Music Mode Capsules */}
+      {/* Top 4 Sleek Flat Apple Music Mode Capsules (positioned cleanly below BYD top grabber) */}
       <View
         style={[
           styles.capsuleRow,
           {
-            paddingHorizontal: compact ? 16 : 20,
-            paddingTop: embedded ? (compact ? 4 : 12) : 10,
-            paddingBottom: compact ? 6 : 8,
+            paddingHorizontal: compact ? 16 : 22,
+            paddingTop: embedded ? (compact ? 6 : 8) : 12,
+            paddingBottom: compact ? 8 : 10,
           },
         ]}
       >
@@ -313,7 +313,7 @@ export default memo(({
                     onPress={() => { handleSelectLibTab('all') }}
                   >
                     <Text
-                      size={compact ? 12 : 12.5}
+                      size={compact ? 10 : 10.5}
                       color={libTab === 'all' ? palette.pillActiveInk : palette.inkSub}
                       style={styles.segText}
                       numberOfLines={1}
@@ -327,7 +327,7 @@ export default memo(({
                     onPress={() => { handleSelectLibTab('smart') }}
                   >
                     <Text
-                      size={compact ? 12 : 12.5}
+                      size={compact ? 10 : 10.5}
                       color={libTab === 'smart' ? palette.pillActiveInk : palette.inkSub}
                       style={styles.segText}
                       numberOfLines={1}
@@ -344,7 +344,7 @@ export default memo(({
                 >
                   <AppleIcon
                     name={libTab === 'all' ? 'shuffle' : 'plus'}
-                    size={14}
+                    size={17}
                     color={palette.ink}
                   />
                 </TouchableOpacity>
@@ -371,7 +371,7 @@ const styles = StyleSheet.create({
   capsuleRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 7,
+    gap: 8,
   },
   capsuleFlex: {
     flex: 1,
@@ -382,9 +382,9 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   closeBtn: {
-    width: 28,
-    height: 28,
-    borderRadius: 14,
+    width: 34,
+    height: 34,
+    borderRadius: 17,
     alignItems: 'center',
     justifyContent: 'center',
     marginLeft: 2,
@@ -400,14 +400,14 @@ const styles = StyleSheet.create({
   libHeader: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    gap: 9,
     paddingTop: 2,
-    paddingBottom: 6,
+    paddingBottom: 8,
   },
   segTrack: {
     flex: 1,
-    height: 30,
-    borderRadius: 15,
+    height: 34,
+    borderRadius: 17,
     padding: 2,
     flexDirection: 'row',
     position: 'relative',
@@ -417,7 +417,7 @@ const styles = StyleSheet.create({
     left: 2,
     top: 2,
     bottom: 2,
-    borderRadius: 13,
+    borderRadius: 15,
   },
   segBtn: {
     flex: 1,
@@ -429,9 +429,9 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   libCircleBtn: {
-    width: 30,
-    height: 30,
-    borderRadius: 15,
+    width: 34,
+    height: 34,
+    borderRadius: 17,
     alignItems: 'center',
     justifyContent: 'center',
     flexShrink: 0,

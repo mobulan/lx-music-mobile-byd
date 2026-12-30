@@ -260,6 +260,27 @@ function heartLoop(scale = 1, cyOffset = 0) {
   return [...c1, ...c2.slice(1), ...c3.slice(1), ...c4.slice(1), ...c5.slice(1), ...c6.slice(1, -1)]
 }
 
+function heartOutlineContours(strokeWidth = 2.3) {
+  // Sample smooth symmetric heart centerline (y-down 24x24) and expand with uniform-width capsules
+  // Non-zero TrueType winding unions overlapping CW capsules into a mathematically uniform stroke everywhere.
+  const c1 = sampleCubic([12, 19.6], [12, 19.6], [3.6, 14.3], [3.6, 8.9], 16)
+  const c2 = sampleCubic([3.6, 8.9], [3.6, 5.9], [5.9, 4.0], [8.5, 4.0], 12)
+  const c3 = sampleCubic([8.5, 4.0], [10.3, 4.0], [11.4, 5.1], [12, 6.4], 10)
+  const c4 = sampleCubic([12, 6.4], [12.6, 5.1], [13.7, 4.0], [15.5, 4.0], 10)
+  const c5 = sampleCubic([15.5, 4.0], [18.1, 4.0], [20.4, 5.9], [20.4, 8.9], 12)
+  const c6 = sampleCubic([20.4, 8.9], [20.4, 14.3], [12, 19.6], [12, 19.6], 16)
+  const loop = [...c1, ...c2.slice(1), ...c3.slice(1), ...c4.slice(1), ...c5.slice(1), ...c6.slice(1)]
+  const hw = strokeWidth / 2
+  const contours = []
+  for (let i = 0; i < loop.length - 1; i++) {
+    const [x1, y1] = loop[i]
+    const [x2, y2] = loop[i + 1]
+    const c = ensureWinding(capsulePts(x1, y1, x2, y2, hw, 6), false)
+    if (c) contours.push(c)
+  }
+  return contours
+}
+
 function speechBubbleOuter() {
   // Rounded bubble x: 2.8..21.2, y: 2.8..17.6, r=4.1, with smooth bottom-left tail to (5.6, 21.4)
   const x0 = 2.8
@@ -364,7 +385,7 @@ function arrowHead(tipX, tipY, dirAngle, armLen = 3.2, spread = 0.68, strokeWidt
 const GLYPHS = [
   {
     name: 'back',
-    contours: () => strokePolyline([[15.4, 4.6], [8.0, 12.0], [15.4, 19.4]], 2.35),
+    contours: () => strokePolyline([[15.6, 4.4], [7.8, 12.0], [15.6, 19.6]], 2.65),
   },
   {
     name: 'prev',
@@ -401,14 +422,7 @@ const GLYPHS = [
   },
   {
     name: 'heart',
-    contours: () => {
-      const outer = heartLoop(1.0, 0)
-      const inner = heartLoop(0.75, 0.25)
-      return [
-        ensureWinding(outer, false),
-        ensureWinding(inner, true),
-      ]
-    },
+    contours: () => heartOutlineContours(2.35),
   },
   {
     name: 'more',
@@ -561,9 +575,9 @@ const GLYPHS = [
   {
     name: 'drag',
     contours: () => [
-      ensureWinding(roundedRectPts(3.5, 6.1, 17.0, 1.9, 0.95), false),
-      ensureWinding(roundedRectPts(3.5, 11.05, 17.0, 1.9, 0.95), false),
-      ensureWinding(roundedRectPts(3.5, 16.0, 17.0, 1.9, 0.95), false),
+      ensureWinding(roundedRectPts(3.2, 5.8, 17.6, 2.15, 1.05), false),
+      ensureWinding(roundedRectPts(3.2, 10.9, 17.6, 2.15, 1.05), false),
+      ensureWinding(roundedRectPts(3.2, 16.0, 17.6, 2.15, 1.05), false),
     ],
   },
   {
@@ -699,14 +713,14 @@ const GLYPHS = [
   {
     name: 'text-size',
     contours: () => {
-      const w = 1.85
+      const w = 2.05
       return [
         // Left smaller 'A'
-        ...strokePolyline([[3.4, 17.8], [6.8, 9.6], [10.2, 17.8]], w),
-        ...strokePolyline([[4.7, 15.0], [8.9, 15.0]], 1.5),
+        ...strokePolyline([[2.8, 18.4], [6.6, 9.0], [10.4, 18.4]], w),
+        ...strokePolyline([[4.2, 15.2], [9.0, 15.2]], 1.7),
         // Right larger 'A'
-        ...strokePolyline([[11.6, 17.8], [16.2, 6.2], [20.8, 17.8]], w),
-        ...strokePolyline([[13.4, 14.2], [19.0, 14.2]], 1.65),
+        ...strokePolyline([[11.2, 18.4], [16.2, 5.4], [21.2, 18.4]], w),
+        ...strokePolyline([[13.1, 14.3], [19.3, 14.3]], 1.85),
       ]
     },
   },

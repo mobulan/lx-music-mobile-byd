@@ -2,7 +2,9 @@ import { AppState } from 'react-native'
 import BackgroundTimer from 'react-native-background-timer'
 import { LIST_IDS, SPLIT_CHAR } from '@/config/constant'
 import { state as dislikeState } from '@/store/dislikeList'
+import listState from '@/store/list/state'
 import settingState from '@/store/setting/state'
+import { getListMusics } from '@/utils/listManage'
 import {
   BUILTIN_SMART_PLAYLISTS,
   getListDisplayName,
@@ -112,9 +114,100 @@ class PlayQueueEngine {
     this.stats = stats
     this.customSmartRules = customRules
 
+    // Auto-heal any legacy 1000-song truncated persisted queue from older app builds
+    if (this.queue.length > 0) {
+      try {
+        if (this.sourceLabel === '全部歌曲' && this.queue.length === 1000) {
+          const listIds = [LIST_IDS.DEFAULT, LIST_IDS.LOVE, ...listState.userList.map(l => l.id)]
+          const combined: Array<{ listId: string, musicInfo: LX.Music.MusicInfo }> = []
+          const seen = new Set<string>()
+          for (const lid of listIds) {
+            const tracks = await getListMusics(lid).catch(() => [])
+            for (const m of tracks) {
+              if (!m || seen.has(m.id)) continue
+              seen.add(m.id)
+              combined.push({ listId: lid, musicInfo: m })
+            }
+          }
+          if (combined.length > this.queue.length) {
+            this.appendMissingCustomEntries(combined)
+          }
+        } else if (
+          this.sourceListId &&
+          this.queue.length === 1000 &&
+          this.sourceLabel === getListDisplayName(this.sourceListId)
+        ) {
+          const fullList = await getListMusics(this.sourceListId)
+          if (fullList && fullList.length > this.queue.length) {
+            this.appendMissingFromSourceList(this.sourceListId, fullList)
+          }
+        }
+      } catch {}
+    }
+
     this.notifyQueue(false)
     this.notifyHistory(false)
     this.notifySmart()
+  }
+
+  private appendMissingCustomEntries(
+    entries: Array<{ listId: string, musicInfo: LX.Music.MusicInfo }>,
+  ): boolean {
+    const existingIds = new Set<string>()
+    for (let i = 0; i < this.queue.length; i++) {
+      existingIds.add(this.queue[i].musicInfo.id)
+    }
+    const label = this.sourceLabel || '全部歌曲'
+    const missing: QueueItem[] = []
+    for (let i = 0; i < entries.length; i++) {
+      const e = entries[i]
+      if (!e.musicInfo || existingIds.has(e.musicInfo.id) || isDisliked(e.musicInfo)) continue
+      existingIds.add(e.musicInfo.id)
+      missing.push({
+        uid: nextUid(),
+        listId: e.listId,
+        musicInfo: e.musicInfo,
+        isUpNext: false,
+        originOrder: i,
+        sourceLabel: label,
+      })
+    }
+    if (missing.length === 0) return false
+    const toAppend = this.isShuffled ? fisherYatesShuffle(missing) : missing
+    this.queue = [...this.queue, ...toAppend]
+    this.notifyQueue('immediate')
+    return true
+  }
+
+  private appendMissingFromSourceList(
+    listId: string,
+    rawList: Array<LX.Music.MusicInfo | LX.Download.ListItem>,
+  ): boolean {
+    if (!rawList || rawList.length <= this.queue.length) return false
+    const existingIds = new Set<string>()
+    for (let i = 0; i < this.queue.length; i++) {
+      existingIds.add(this.queue[i].musicInfo.id)
+    }
+    const label = this.sourceLabel || getListDisplayName(listId)
+    const missing: QueueItem[] = []
+    for (let i = 0; i < rawList.length; i++) {
+      const m = rawList[i]
+      if (!m || existingIds.has(m.id) || isDisliked(m)) continue
+      existingIds.add(m.id)
+      missing.push({
+        uid: nextUid(),
+        listId,
+        musicInfo: m,
+        isUpNext: false,
+        originOrder: i,
+        sourceLabel: label,
+      })
+    }
+    if (missing.length === 0) return false
+    const toAppend = this.isShuffled ? fisherYatesShuffle(missing) : missing
+    this.queue = [...this.queue, ...toAppend]
+    this.notifyQueue('immediate')
+    return true
   }
 
   flushPendingPersist() {
@@ -307,7 +400,15 @@ class PlayQueueEngine {
     const target = rawList[index]
     if (!target) return
     const cur = this.getCurrentItem()
+    const isLegacyTruncated = (id: string) =>
+      this.sourceListId === id &&
+      this.queue.length === 1000 &&
+      this.sourceLabel === getListDisplayName(id)
+
     if (cur && cur.musicInfo.id === target.id && this.queue.length > 0) {
+      if (isLegacyTruncated(listId) && rawList.length > this.queue.length) {
+        this.appendMissingFromSourceList(listId, rawList)
+      }
       return
     }
     if (this.queue.length > 0) {
@@ -315,7 +416,11 @@ class PlayQueueEngine {
       const fallbackIdx = exactIdx >= 0 ? exactIdx : this.queue.findIndex(item => item.musicInfo.id === target.id)
       if (fallbackIdx >= 0) {
         this.currentIndex = fallbackIdx
-        this.notifyQueue(true)
+        if (isLegacyTruncated(listId) && rawList.length > this.queue.length) {
+          this.appendMissingFromSourceList(listId, rawList)
+        } else {
+          this.notifyQueue(true)
+        }
         return
       }
     }

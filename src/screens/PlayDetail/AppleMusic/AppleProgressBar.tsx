@@ -273,7 +273,7 @@ export default memo(({
         ]}
       >
         <Animated.View style={{ opacity: timeOpacity, transform: [{ scale: timeScale }] }}>
-          <Text size={compact ? 11 : 11.5} color={palette.ink} style={styles.timeText}>
+          <Text size={compact ? 9.5 : 10} color={palette.ink} style={styles.timeText}>
             {elapsedStr}
           </Text>
         </Animated.View>
@@ -282,7 +282,7 @@ export default memo(({
           {displayStatusText
             ? (
               <Text
-                size={10.5}
+                size={9}
                 color={palette.inkSub}
                 style={styles.statusText}
                 numberOfLines={1}
@@ -293,7 +293,7 @@ export default memo(({
             : qualityInfo.label
               ? (
                 <View style={[styles.qualityPill, { backgroundColor: palette.pillBg }]}>
-                  <Text size={9.5} color={palette.inkSub} style={styles.qualityText} numberOfLines={1}>
+                  <Text size={8.5} color={palette.inkSub} style={styles.qualityText} numberOfLines={1}>
                     {qualityInfo.label}
                   </Text>
                 </View>
@@ -302,7 +302,7 @@ export default memo(({
         </View>
 
         <Animated.View style={{ opacity: timeOpacity, transform: [{ scale: timeScale }] }}>
-          <Text size={compact ? 11 : 11.5} color={palette.ink} style={styles.timeText}>
+          <Text size={compact ? 9.5 : 10} color={palette.ink} style={styles.timeText}>
             {remainingStr}
           </Text>
         </Animated.View>

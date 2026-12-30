@@ -64,9 +64,9 @@ export default memo(forwardRef<SmartListsTabViewRef, {
   const reqSeqRef = useRef(0)
   const prevStatsRef = useRef(stats)
 
-  const rowHeight = compact ? 48 : 54
-  const thumbSize = compact ? 38 : 42
-  const thumbRadius = compact ? 6 : 7
+  const rowHeight = compact ? 54 : 62
+  const thumbSize = compact ? 40 : 46
+  const thumbRadius = compact ? 6 : 8
 
   useImperativeHandle(ref, () => ({
     openCreateForm: () => {
@@ -317,15 +317,16 @@ export default memo(forwardRef<SmartListsTabViewRef, {
                     >
                       <TrackThumb
                         picUrl={item.musicInfo.meta?.picUrl}
+                        filePath={item.musicInfo.source === 'local' ? item.musicInfo.meta?.filePath : undefined}
                         name={item.musicInfo.name}
                         size={thumbSize}
                         radius={thumbRadius}
                       />
                       <View style={styles.infoBox}>
-                        <Text size={compact ? 13.5 : 14.5} color={palette.ink} style={styles.title} numberOfLines={1}>
+                        <Text size={compact ? 11 : 12} color={palette.ink} style={styles.title} numberOfLines={1}>
                           {item.musicInfo.name}
                         </Text>
-                        <Text size={compact ? 11.5 : 12.5} color={palette.inkSub} style={styles.sub} numberOfLines={1}>
+                        <Text size={compact ? 9 : 10} color={palette.inkSub} style={styles.sub} numberOfLines={1}>
                           {item.musicInfo.singer || '未知歌手'}
                         </Text>
                       </View>
@@ -338,7 +339,7 @@ export default memo(forwardRef<SmartListsTabViewRef, {
                         toast(`下一首：${item.musicInfo.name}`)
                       }}
                     >
-                      <AppleIcon name="play-next" size={15.5} color={palette.inkSub} />
+                      <AppleIcon name="play-next" size={18.5} color={palette.inkSub} />
                     </TouchableOpacity>
                   </View>
                 )}
@@ -368,10 +369,10 @@ export default memo(forwardRef<SmartListsTabViewRef, {
                 onPress={() => { setSelectedRule(item) }}
               >
                 <View style={[styles.ruleIcon, { backgroundColor: palette.pillBg }]}>
-                  <AppleIcon name={iconName} size={16} color={iconTint} />
+                  <AppleIcon name={iconName} size={19} color={iconTint} />
                 </View>
                 <View style={styles.ruleTextBox}>
-                  <Text size={compact ? 13.5 : 14.5} color={palette.ink} style={styles.title} numberOfLines={1}>
+                  <Text size={compact ? 11.5 : 12.5} color={palette.ink} style={styles.title} numberOfLines={1}>
                     {item.name}
                   </Text>
                 </View>
@@ -383,14 +384,14 @@ export default memo(forwardRef<SmartListsTabViewRef, {
                   activeOpacity={0.6}
                   onPress={() => { void handleQuickPlayRule(item, false) }}
                 >
-                  <AppleIcon name="play" size={13.5} color={palette.ink} />
+                  <AppleIcon name="play" size={16} color={palette.ink} />
                 </TouchableOpacity>
                 <TouchableOpacity
                   style={styles.iconBtn}
                   activeOpacity={0.6}
                   onPress={() => { void handleQuickPlayRule(item, true) }}
                 >
-                  <AppleIcon name="shuffle" size={14} color={palette.inkSub} />
+                  <AppleIcon name="shuffle" size={17} color={palette.inkSub} />
                 </TouchableOpacity>
                 {!item.builtin
                   ? (
@@ -399,7 +400,7 @@ export default memo(forwardRef<SmartListsTabViewRef, {
                       activeOpacity={0.6}
                       onPress={() => { playQueueEngine.deleteCustomSmartRule(item.id) }}
                     >
-                      <AppleIcon name="trash" size={14} color={palette.accent} />
+                      <AppleIcon name="trash" size={17} color={palette.accent} />
                     </TouchableOpacity>
                     )
                   : null}
@@ -427,10 +428,10 @@ const styles = StyleSheet.create({
   ruleCard: {
     flexDirection: 'row',
     alignItems: 'center',
-    height: 50,
-    borderRadius: 12,
-    paddingLeft: 10,
-    paddingRight: 6,
+    height: 58,
+    borderRadius: 13,
+    paddingLeft: 12,
+    paddingRight: 8,
   },
   ruleMain: {
     flex: 1,
@@ -440,12 +441,12 @@ const styles = StyleSheet.create({
     height: '100%',
   },
   ruleIcon: {
-    width: 34,
-    height: 34,
-    borderRadius: 9,
+    width: 38,
+    height: 38,
+    borderRadius: 10,
     alignItems: 'center',
     justifyContent: 'center',
-    marginRight: 10,
+    marginRight: 12,
   },
   ruleTextBox: {
     flex: 1,
@@ -500,22 +501,23 @@ const styles = StyleSheet.create({
   infoBox: {
     flex: 1,
     minWidth: 0,
-    marginLeft: 10,
-    paddingRight: 4,
+    marginLeft: 12,
+    paddingRight: 6,
+    justifyContent: 'center',
   },
   title: {
     fontWeight: '600',
   },
   sub: {
-    marginTop: 1.5,
+    marginTop: 2,
   },
   rowActions: {
     flexDirection: 'row',
     alignItems: 'center',
   },
   iconBtn: {
-    width: 32,
-    height: 34,
+    width: 36,
+    height: 38,
     alignItems: 'center',
     justifyContent: 'center',
   },

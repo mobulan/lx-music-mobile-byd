@@ -4,7 +4,7 @@ import { useHorizontalMode } from '@/utils/hooks'
 
 import Vertical from './Vertical'
 import Horizontal from './Horizontal'
-import PageContent from '@/components/PageContent'
+import SizeView from '@/components/SizeView'
 import StatusBar from '@/components/common/StatusBar'
 import AmbientBackdrop from './AppleMusic/AmbientBackdrop'
 import { AppleMoreMenu, type AppleMoreMenuType, type MoreMenuAnchor } from './AppleMusic/AppleControls'
@@ -29,22 +29,21 @@ export default ({ componentId }: { componentId: string }) => {
   }, [])
 
   return (
-    <PageContent>
-      <View style={styles.root}>
-        <AmbientBackdrop />
-        <StatusBar />
-        {
-          isHorizontalMode
-            ? <Horizontal componentId={componentId} onOpenMore={handleOpenMore} />
-            : <Vertical componentId={componentId} onOpenMore={handleOpenMore} moreMenuOpen={moreMenuOpen} />
-        }
-        <AppleMoreMenu
-          ref={moreMenuRef}
-          direction={isHorizontalMode ? 'horizontal' : 'vertical'}
-          onVisibilityChange={setMoreMenuOpen}
-        />
-      </View>
-    </PageContent>
+    <View style={styles.root}>
+      <SizeView />
+      <AmbientBackdrop />
+      <StatusBar />
+      {
+        isHorizontalMode
+          ? <Horizontal componentId={componentId} onOpenMore={handleOpenMore} />
+          : <Vertical componentId={componentId} onOpenMore={handleOpenMore} moreMenuOpen={moreMenuOpen} />
+      }
+      <AppleMoreMenu
+        ref={moreMenuRef}
+        direction={isHorizontalMode ? 'horizontal' : 'vertical'}
+        onVisibilityChange={setMoreMenuOpen}
+      />
+    </View>
   )
 }
 
@@ -52,5 +51,6 @@ const styles = StyleSheet.create({
   root: {
     flex: 1,
     position: 'relative',
+    overflow: 'hidden',
   },
 })

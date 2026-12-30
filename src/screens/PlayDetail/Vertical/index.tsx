@@ -236,25 +236,26 @@ export default memo(({
     }
   }, [])
 
+  const topInset = Math.max(statusBarHeight, 34)
   const coverSize = artBoxSize.width > 0 && artBoxSize.height > 0
     ? Math.min(340, Math.floor(Math.min(artBoxSize.width - HORIZONTAL_INSET * 2, artBoxSize.height - 16)))
     : 0
 
   const lyricsDockScrim = viewMode === 'lyrics'
-    ? (palette.isDark ? 'rgba(11,14,20,0.80)' : 'rgba(244,246,250,0.88)')
+    ? (palette.isDark ? 'rgba(11,14,20,0.82)' : 'rgba(244,246,250,0.88)')
     : 'transparent'
 
   return (
-    <View style={{ ...styles.root, paddingTop: statusBarHeight }}>
-      {/* Clean top bar with crisp Apple '<' back chevron */}
+    <View style={{ ...styles.root, paddingTop: topInset }}>
+      {/* Clean top bar clearly below BYD split-screen grabber */}
       <View style={styles.topBar} nativeID={NAV_SHEAR_NATIVE_IDS.playDetail_header}>
         <TouchableOpacity
           style={styles.backBtn}
-          hitSlop={{ top: 10, bottom: 10, left: 10, right: 12 }}
+          hitSlop={{ top: 12, bottom: 12, left: 12, right: 16 }}
           activeOpacity={0.55}
           onPress={handleBack}
         >
-          <AppleIcon name="back" size={21.5} color={palette.inkSub} />
+          <AppleIcon name="back" size={24} color={palette.inkSub} />
         </TouchableOpacity>
         <TouchableOpacity style={styles.grabberHitArea} activeOpacity={1} onPress={handleBack} />
         <View style={styles.topBarSpacer} />
@@ -283,6 +284,7 @@ export default memo(({
               </View>
               <AppleTrackMetaRow
                 variant="large"
+                compact
                 horizontalInset={HORIZONTAL_INSET}
                 onPressMore={() => { onOpenMore('bottom') }}
               />
@@ -374,24 +376,24 @@ const styles = StyleSheet.create({
     position: 'relative',
   },
   topBar: {
-    height: 30,
+    height: 38,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: 10,
   },
   backBtn: {
-    width: 36,
-    height: 30,
+    width: 44,
+    height: 38,
     alignItems: 'center',
     justifyContent: 'center',
   },
   grabberHitArea: {
     flex: 1,
-    height: 30,
+    height: 38,
   },
   topBarSpacer: {
-    width: 36,
+    width: 44,
   },
   mainRegion: {
     flex: 1,

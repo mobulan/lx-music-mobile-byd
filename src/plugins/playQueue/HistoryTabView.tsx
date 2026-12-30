@@ -28,9 +28,9 @@ export default memo(({ compact = false }: { compact?: boolean }) => {
   const { history } = usePlayHistory()
   const [keyword, setKeyword] = useState('')
 
-  const rowHeight = compact ? 48 : 54
-  const thumbSize = compact ? 38 : 42
-  const thumbRadius = compact ? 6 : 7
+  const rowHeight = compact ? 54 : 62
+  const thumbSize = compact ? 40 : 46
+  const thumbRadius = compact ? 6 : 8
 
   const filtered = useMemo(() => {
     const q = keyword.trim().toLowerCase()
@@ -69,7 +69,7 @@ export default memo(({ compact = false }: { compact?: boolean }) => {
 
   const renderItem = useCallback(({ item }: { item: PlayHistoryEntry }) => {
     return (
-      <View style={[styles.row, { height: rowHeight, paddingHorizontal: compact ? 16 : 20 }]}>
+      <View style={[styles.row, { height: rowHeight, paddingHorizontal: compact ? 16 : 22 }]}>
         <TouchableOpacity
           style={styles.rowMain}
           activeOpacity={0.62}
@@ -77,15 +77,16 @@ export default memo(({ compact = false }: { compact?: boolean }) => {
         >
           <TrackThumb
             picUrl={item.musicInfo.meta?.picUrl}
+            filePath={item.musicInfo.source === 'local' ? item.musicInfo.meta?.filePath : undefined}
             name={item.musicInfo.name}
             size={thumbSize}
             radius={thumbRadius}
           />
           <View style={styles.infoBox}>
-            <Text size={compact ? 13.5 : 14.5} color={palette.ink} style={styles.title} numberOfLines={1}>
+            <Text size={compact ? 11 : 12} color={palette.ink} style={styles.title} numberOfLines={1}>
               {item.musicInfo.name}
             </Text>
-            <Text size={compact ? 11.5 : 12.5} color={palette.inkSub} style={styles.sub} numberOfLines={1}>
+            <Text size={compact ? 9 : 10} color={palette.inkSub} style={styles.sub} numberOfLines={1}>
               {item.musicInfo.singer || '未知歌手'} · {formatRelativeTime(item.playedAt)}
             </Text>
           </View>
@@ -100,14 +101,14 @@ export default memo(({ compact = false }: { compact?: boolean }) => {
               toast(`下一首：${item.musicInfo.name}`)
             }}
           >
-            <AppleIcon name="play-next" size={15} color={palette.inkSub} />
+            <AppleIcon name="play-next" size={18} color={palette.inkSub} />
           </TouchableOpacity>
           <TouchableOpacity
             style={styles.iconBtn}
             activeOpacity={0.6}
             onPress={() => { playQueueEngine.removeHistoryEntry(item.id) }}
           >
-            <AppleIcon name="close" size={13} color={palette.inkMuted} />
+            <AppleIcon name="close" size={15} color={palette.inkMuted} />
           </TouchableOpacity>
         </View>
       </View>
@@ -116,22 +117,22 @@ export default memo(({ compact = false }: { compact?: boolean }) => {
 
   return (
     <View style={styles.container}>
-      <View style={[styles.headerRow, { paddingHorizontal: compact ? 16 : 20 }]}>
-        <Text size={compact ? 14 : 15} color={palette.ink} style={styles.heading}>历史记录</Text>
+      <View style={[styles.headerRow, { paddingHorizontal: compact ? 16 : 22 }]}>
+        <Text size={compact ? 12 : 13} color={palette.ink} style={styles.heading}>历史记录</Text>
         <View style={styles.headerActions}>
           <TouchableOpacity
             style={[styles.circleBtn, { backgroundColor: palette.pillBg }]}
             activeOpacity={0.65}
             onPress={() => { handlePlayAll(false) }}
           >
-            <AppleIcon name="play" size={12.5} color={palette.ink} />
+            <AppleIcon name="play" size={15} color={palette.ink} />
           </TouchableOpacity>
           <TouchableOpacity
             style={[styles.circleBtn, { backgroundColor: palette.pillBg }]}
             activeOpacity={0.65}
             onPress={() => { handlePlayAll(true) }}
           >
-            <AppleIcon name="shuffle" size={13.5} color={palette.ink} />
+            <AppleIcon name="shuffle" size={16} color={palette.ink} />
           </TouchableOpacity>
           {history.length > 0
             ? (
@@ -140,16 +141,16 @@ export default memo(({ compact = false }: { compact?: boolean }) => {
                 activeOpacity={0.65}
                 onPress={() => { playQueueEngine.clearHistory() }}
               >
-                <AppleIcon name="trash" size={13.5} color={palette.inkSub} />
+                <AppleIcon name="trash" size={16} color={palette.inkSub} />
               </TouchableOpacity>
               )
             : null}
         </View>
       </View>
 
-      <View style={[styles.searchOuter, { paddingHorizontal: compact ? 16 : 20 }]}>
+      <View style={[styles.searchOuter, { paddingHorizontal: compact ? 16 : 22 }]}>
         <View style={[styles.searchBox, { backgroundColor: palette.pillBg }]}>
-          <AppleIcon name="search" size={13.5} color={palette.inkMuted} />
+          <AppleIcon name="search" size={15.5} color={palette.inkMuted} />
           <TextInput
             style={[styles.searchInput, { color: palette.ink }]}
             placeholder="搜索"
@@ -212,33 +213,33 @@ const styles = StyleSheet.create({
     gap: 7,
   },
   circleBtn: {
-    width: 28,
-    height: 28,
-    borderRadius: 14,
+    width: 32,
+    height: 32,
+    borderRadius: 16,
     alignItems: 'center',
     justifyContent: 'center',
   },
   searchOuter: {
-    paddingBottom: 6,
+    paddingBottom: 8,
   },
   searchBox: {
     flexDirection: 'row',
     alignItems: 'center',
-    height: 30,
-    borderRadius: 10,
-    paddingHorizontal: 10,
+    height: 34,
+    borderRadius: 11,
+    paddingHorizontal: 11,
   },
   searchInput: {
     flex: 1,
-    fontSize: 12.5,
+    fontSize: 13.5,
     paddingVertical: 0,
-    paddingHorizontal: 7,
+    paddingHorizontal: 8,
   },
   clearBtn: {
     padding: 4,
   },
   listContent: {
-    paddingBottom: 14,
+    paddingBottom: 16,
   },
   row: {
     flexDirection: 'row',
@@ -254,22 +255,23 @@ const styles = StyleSheet.create({
   infoBox: {
     flex: 1,
     minWidth: 0,
-    marginLeft: 10,
-    paddingRight: 4,
+    marginLeft: 12,
+    paddingRight: 6,
+    justifyContent: 'center',
   },
   title: {
     fontWeight: '600',
   },
   sub: {
-    marginTop: 1.5,
+    marginTop: 2,
   },
   rowActions: {
     flexDirection: 'row',
     alignItems: 'center',
   },
   iconBtn: {
-    width: 30,
-    height: 32,
+    width: 34,
+    height: 36,
     alignItems: 'center',
     justifyContent: 'center',
   },

@@ -1,11 +1,14 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
   Animated,
   Easing,
   FlatList,
   type FlatListProps,
   type LayoutChangeEvent,
+  type NativeScrollEvent,
+  type NativeSyntheticEvent,
   Pressable,
+  ScrollView,
   StyleSheet,
   View,
 } from 'react-native'
@@ -18,9 +21,23 @@ import Text from '@/components/common/Text'
 import playerState from '@/store/player/state'
 import { setSpText } from '@/utils/pixelRatio'
 import { useApplePalette } from './AmbientBackdrop'
+import { LYRIC_STEP_CURVE } from './motionCurves'
 
 type FlatListType = FlatListProps<Line>
 type LyricAlign = 'left' | 'center' | 'right'
+
+interface CascadeWave {
+  id: number
+  targetY: number
+  deltaY: number
+  anchorIndex: number
+  direction: 1 | -1
+}
+
+const MAX_SCROLLVIEW_LINES = 220
+const STAGGER_STEP_MS = 48
+const MAX_STAGGER_SLOTS = 9
+const LYRIC_DECAY_OUTPUT = LYRIC_STEP_CURVE.outputRange.map(p => 1 - p)
 
 const IntroDots = memo(({ color }: { color: string }) => {
   const pulse = useRef(new Animated.Value(0)).current
@@ -47,12 +64,12 @@ const IntroDots = memo(({ color }: { color: string }) => {
               backgroundColor: color,
               opacity: pulse.interpolate({
                 inputRange: [0, 0.5, 1],
-                outputRange: i === 1 ? [0.35, 0.85, 0.35] : [0.22 + i * 0.14, 0.65, 0.22 + (2 - i) * 0.14],
+                outputRange: i === 1 ? [0.35, 0.88, 0.35] : [0.24 + i * 0.14, 0.68, 0.24 + (2 - i) * 0.14],
               }),
               transform: [{
                 scale: pulse.interpolate({
                   inputRange: [0, 0.5, 1],
-                  outputRange: i === 1 ? [0.92, 1.12, 0.92] : [0.9, 1.05, 0.9],
+                  outputRange: i === 1 ? [0.92, 1.14, 0.92] : [0.9, 1.06, 0.9],
                 }),
               }],
             },
@@ -72,6 +89,7 @@ const IntroDotsSlot = memo(({ firstLineTime, color }: { firstLineTime: number, c
 
 interface LineRowProps {
   line: Line
+  index: number
   dist: number
   isActive: boolean
   isPast: boolean
@@ -82,11 +100,15 @@ interface LineRowProps {
   inkColor: string
   subColor: string
   pressBg: string
-  onSeek: (timeSec: number) => void
+  wave: CascadeWave | null
+  cancelWaveId: number
+  onMeasure?: (index: number, y: number, height: number) => void
+  onSeek: (timeSec: number, index: number) => void
 }
 
 const AppleLyricLine = memo(({
   line,
+  index,
   dist,
   isActive,
   isPast,
@@ -97,45 +119,163 @@ const AppleLyricLine = memo(({
   inkColor,
   subColor,
   pressBg,
+  wave,
+  cancelWaveId,
+  onMeasure,
   onSeek,
 }: LineRowProps) => {
   const pressScale = useRef(new Animated.Value(1)).current
   const pressBgOpacity = useRef(new Animated.Value(0)).current
+  const focusScale = useRef(new Animated.Value(isActive ? 1 : 0.97)).current
+  const waveClock = useRef(new Animated.Value(LYRIC_STEP_CURVE.durationMs)).current
+  const waveAmp = useRef(new Animated.Value(0)).current
+  const waveDelayTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const lastWaveIdRef = useRef(0)
+  const waveActiveRef = useRef(false)
+  const focusMountedRef = useRef(false)
 
-  const subSize = Math.max(12, Math.round(fontSize * 0.72))
+  const waveDecay = useMemo(
+    () => waveClock.interpolate({
+      inputRange: LYRIC_STEP_CURVE.inputRange,
+      outputRange: LYRIC_DECAY_OUTPUT,
+      extrapolate: 'clamp',
+    }),
+    [waveClock],
+  )
+  const waveTranslateY = useMemo(
+    () => Animated.multiply(waveAmp, waveDecay),
+    [waveAmp, waveDecay],
+  )
+  const combinedScale = useMemo(
+    () => Animated.multiply(pressScale, focusScale),
+    [pressScale, focusScale],
+  )
+
+  useEffect(() => {
+    if (!focusMountedRef.current) {
+      focusMountedRef.current = true
+      return
+    }
+    Animated.spring(focusScale, {
+      toValue: isActive ? 1 : 0.97,
+      tension: 170,
+      friction: 20,
+      useNativeDriver: true,
+    }).start()
+  }, [isActive, focusScale])
+
+  // Immediately clear any in-flight wave when user starts manual scrolling
+  useEffect(() => {
+    if (cancelWaveId <= 0) return
+    if (waveDelayTimerRef.current) {
+      clearTimeout(waveDelayTimerRef.current)
+      waveDelayTimerRef.current = null
+    }
+    waveClock.stopAnimation()
+    waveClock.setValue(LYRIC_STEP_CURVE.durationMs)
+    waveAmp.setValue(0)
+    waveActiveRef.current = false
+  }, [cancelWaveId, waveClock, waveAmp])
+
+  // Apply Codex 700ms staggered cascading wave synchronously before parent scrollTo to prevent 1-frame snap
+  useLayoutEffect(() => {
+    if (!wave || wave.id === lastWaveIdRef.current) return
+    lastWaveIdRef.current = wave.id
+
+    if (waveDelayTimerRef.current) {
+      clearTimeout(waveDelayTimerRef.current)
+      waveDelayTimerRef.current = null
+    }
+
+    const rel = index - wave.anchorIndex
+    // Only animate rows in/near viewport; reset any previously active off-viewport row cleanly
+    if (rel < -5 || rel > 12 || Math.abs(wave.deltaY) < 2) {
+      if (waveActiveRef.current) {
+        waveClock.stopAnimation()
+        waveClock.setValue(LYRIC_STEP_CURVE.durationMs)
+        waveAmp.setValue(0)
+        waveActiveRef.current = false
+      }
+      return
+    }
+
+    const slot = wave.direction > 0
+      ? Math.min(MAX_STAGGER_SLOTS, Math.max(0, rel + 1))
+      : Math.min(MAX_STAGGER_SLOTS, Math.max(0, -rel + 1))
+    const delayMs = slot * STAGGER_STEP_MS
+
+    waveActiveRef.current = true
+    waveClock.stopAnimation()
+    waveAmp.setValue(wave.deltaY)
+    waveClock.setValue(0)
+
+    const startAnim = () => {
+      Animated.timing(waveClock, {
+        toValue: LYRIC_STEP_CURVE.durationMs,
+        duration: LYRIC_STEP_CURVE.durationMs,
+        easing: Easing.linear,
+        useNativeDriver: true,
+      }).start(({ finished }) => {
+        if (finished) waveActiveRef.current = false
+      })
+    }
+
+    if (delayMs > 0) {
+      waveDelayTimerRef.current = setTimeout(() => {
+        waveDelayTimerRef.current = null
+        startAnim()
+      }, delayMs)
+    } else {
+      startAnim()
+    }
+
+    return () => {
+      if (waveDelayTimerRef.current) {
+        clearTimeout(waveDelayTimerRef.current)
+        waveDelayTimerRef.current = null
+      }
+    }
+  }, [wave, index, waveClock, waveAmp])
+
+  useEffect(() => {
+    return () => {
+      if (waveDelayTimerRef.current) {
+        clearTimeout(waveDelayTimerRef.current)
+        waveDelayTimerRef.current = null
+      }
+    }
+  }, [])
+
+  const subSize = Math.max(11, Math.round(fontSize * 0.72))
   const mainLineHeight = Math.round(setSpText(fontSize) * 1.38)
   const subLineHeight = Math.round(setSpText(subSize) * 1.34)
 
   const blurRadius = useMemo(() => {
     if (!isHardwareBlurSupported || isActive || isBrowsing) return 0
-    if (dist === 1) return 1.5
-    if (dist === 2) return 2.5
-    return 3.4
+    if (dist === 1) return 1.4
+    if (dist === 2) return 2.3
+    return 3.1
   }, [isActive, isBrowsing, dist])
 
+  // Higher legible opacity floor so blurred upcoming lines remain readable while driving
   const targetOpacity = useMemo(() => {
     if (isActive) return 1
-    if (isBrowsing) return 0.84
-    if (isHardwareBlurSupported) {
-      if (isPast) return dist === 1 ? 0.34 : 0.24
-      return dist === 1 ? 0.58 : (dist === 2 ? 0.44 : 0.34)
-    }
-    // Android <= 11 graceful opacity depth fallback
-    if (isPast) return dist === 1 ? 0.32 : 0.22
-    return dist === 1 ? 0.56 : (dist === 2 ? 0.40 : 0.28)
+    if (isBrowsing) return 0.88
+    if (isPast) return dist === 1 ? 0.42 : 0.32
+    return dist === 1 ? 0.66 : (dist === 2 ? 0.52 : 0.42)
   }, [isActive, isBrowsing, isPast, dist])
 
   const handlePressIn = useCallback(() => {
     Animated.parallel([
       Animated.timing(pressScale, {
         toValue: 0.95,
-        duration: 110,
+        duration: 105,
         easing: Easing.out(Easing.quad),
         useNativeDriver: true,
       }),
       Animated.timing(pressBgOpacity, {
         toValue: 1,
-        duration: 110,
+        duration: 105,
         useNativeDriver: true,
       }),
     ]).start()
@@ -157,68 +297,73 @@ const AppleLyricLine = memo(({
     ]).start()
   }, [pressScale, pressBgOpacity])
 
+  const handleLayout = useCallback((e: LayoutChangeEvent) => {
+    if (!onMeasure) return
+    const { y, height } = e.nativeEvent.layout
+    onMeasure(index, y, height)
+  }, [onMeasure, index])
+
   return (
-    <Pressable
-      onPressIn={handlePressIn}
-      onPressOut={handlePressOut}
-      onPress={() => { onSeek(line.time / 1000) }}
-    >
-      <Animated.View
-        style={[
-          styles.lineTouchWrap,
-          {
-            paddingVertical: compact ? 7.5 : 10,
-            transform: [{ scale: pressScale }],
-          },
-        ]}
+    <View onLayout={onMeasure ? handleLayout : undefined}>
+      <Pressable
+        onPressIn={handlePressIn}
+        onPressOut={handlePressOut}
+        onPress={() => { onSeek(line.time / 1000, index) }}
       >
         <Animated.View
-          pointerEvents="none"
           style={[
-            styles.linePressPill,
-            { backgroundColor: pressBg, opacity: pressBgOpacity },
+            styles.lineTouchWrap,
+            {
+              paddingVertical: compact ? 8 : 11,
+              transform: [
+                { translateY: waveTranslateY },
+                { scale: combinedScale },
+              ],
+            },
           ]}
-        />
-        <BlurBox
-          blurRadius={blurRadius}
-          style={{
-            opacity: targetOpacity,
-            transform: [{ scale: isActive ? 1 : 0.98 }],
-          }}
         >
-          <Text
-            size={fontSize}
-            color={inkColor}
-            style={{
-              fontWeight: isActive ? '700' : '600',
-              lineHeight: mainLineHeight,
-              textAlign: align,
-              letterSpacing: isActive ? -0.25 : 0,
-            }}
-            textBreakStrategy="simple"
-          >
-            {line.text}
-          </Text>
-          {line.extendedLyrics.map((ext, idx) => (
+          <Animated.View
+            pointerEvents="none"
+            style={[
+              styles.linePressPill,
+              { backgroundColor: pressBg, opacity: pressBgOpacity },
+            ]}
+          />
+          <BlurBox blurRadius={blurRadius} style={{ opacity: targetOpacity }}>
             <Text
-              key={idx}
-              size={subSize}
-              color={isActive ? inkColor : subColor}
+              size={fontSize}
+              color={inkColor}
               style={{
-                marginTop: 4,
-                fontWeight: isActive ? '600' : '500',
-                lineHeight: subLineHeight,
+                fontWeight: isActive ? '700' : '600',
+                lineHeight: mainLineHeight,
                 textAlign: align,
-                opacity: isActive ? 0.86 : 0.78,
+                letterSpacing: isActive ? -0.2 : 0,
               }}
               textBreakStrategy="simple"
             >
-              {ext}
+              {line.text}
             </Text>
-          ))}
-        </BlurBox>
-      </Animated.View>
-    </Pressable>
+            {line.extendedLyrics.map((ext, idx) => (
+              <Text
+                key={idx}
+                size={subSize}
+                color={isActive ? inkColor : subColor}
+                style={{
+                  marginTop: 4,
+                  fontWeight: isActive ? '600' : '500',
+                  lineHeight: subLineHeight,
+                  textAlign: align,
+                  opacity: isActive ? 0.88 : 0.80,
+                }}
+                textBreakStrategy="simple"
+              >
+                {ext}
+              </Text>
+            ))}
+          </BlurBox>
+        </Animated.View>
+      </Pressable>
+    </View>
   )
 }, (prev, next) => {
   return (
@@ -230,7 +375,9 @@ const AppleLyricLine = memo(({
     prev.fontSize === next.fontSize &&
     prev.align === next.align &&
     prev.compact === next.compact &&
-    prev.inkColor === next.inkColor
+    prev.inkColor === next.inkColor &&
+    prev.wave === next.wave &&
+    prev.cancelWaveId === next.cancelWaveId
   )
 })
 
@@ -252,7 +399,15 @@ export default memo(({
   const horizontalSettingSize = useSettingValue('playDetail.horizontal.style.lrcFontSize')
   const lyricAlign = useSettingValue('playDetail.style.align') || 'left'
 
+  const useCascadeScroll = lyricLines.length > 0 && lyricLines.length <= MAX_SCROLLVIEW_LINES
+
+  const scrollViewRef = useRef<ScrollView>(null)
   const flatListRef = useRef<FlatList<Line>>(null)
+  const lineLayoutsRef = useRef<Record<number, { y: number, height: number }>>({})
+  const lastScrollYRef = useRef(0)
+  const prevActiveRef = useRef(-1)
+  const waveSeqRef = useRef(0)
+
   const isUserScrollingRef = useRef(false)
   const resumeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const retryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -264,18 +419,22 @@ export default memo(({
 
   const [viewportHeight, setViewportHeight] = useState(260)
   const [isBrowsing, setIsBrowsing] = useState(false)
+  const [wave, setWave] = useState<CascadeWave | null>(null)
+  const [cancelWaveId, setCancelWaveId] = useState(0)
 
+  // Calibrated to 1920x1080 BYD dpScale (1.3x): prevents 1-char CJK orphan wraps while staying bold & clear
   const fontSize = useMemo(() => {
     const raw = (compact ? verticalSettingSize : horizontalSettingSize) / 10
-    return Math.max(15, Math.min(compact ? 26 : 30, Math.round(raw)))
+    const scaled = Math.round(raw * 0.86)
+    return Math.max(13, Math.min(compact ? 22 : 25, scaled))
   }, [compact, verticalSettingSize, horizontalSettingSize])
 
   const topSpacerHeight = useMemo(
-    () => Math.max(24, Math.round(viewportHeight * 0.22)),
+    () => Math.max(20, Math.round(viewportHeight * 0.18)),
     [viewportHeight],
   )
   const bottomSpacerHeight = useMemo(
-    () => Math.max(48, Math.round(viewportHeight * 0.30)) + bottomInset,
+    () => Math.max(64, Math.round(viewportHeight * 0.42)) + bottomInset,
     [viewportHeight, bottomInset],
   )
 
@@ -288,20 +447,70 @@ export default memo(({
     }
   }, [])
 
-  const scrollToLine = useCallback((targetIndex: number, animated = true) => {
-    if (!flatListRef.current || targetIndex < 0 || targetIndex >= lyricLenRef.current) return
-    try {
-      flatListRef.current.scrollToIndex({
-        index: targetIndex,
-        animated,
-        viewPosition: 0.28,
-      })
-    } catch {}
+  const handleMeasureLine = useCallback((index: number, y: number, height: number) => {
+    lineLayoutsRef.current[index] = { y, height }
   }, [])
 
+  const handleScroll = useCallback((e: NativeSyntheticEvent<NativeScrollEvent>) => {
+    lastScrollYRef.current = e.nativeEvent.contentOffset.y
+  }, [])
+
+  const scrollToLine = useCallback((targetIndex: number, animated = true, triggerWave = false) => {
+    if (targetIndex < 0 || targetIndex >= lyricLenRef.current) return
+
+    if (useCascadeScroll && scrollViewRef.current) {
+      const box = lineLayoutsRef.current[targetIndex]
+      if (!box) return
+      // Line positions inside ScrollView already include topSpacerHeight offset
+      const anchorOffset = Math.round(viewportHeight * 0.22)
+      const targetY = Math.max(0, box.y - anchorOffset)
+      const prevY = lastScrollYRef.current
+      const rawDelta = targetY - prevY
+
+      if (triggerWave && animated && Math.abs(rawDelta) >= 3) {
+        const clampedDelta = Math.max(-viewportHeight * 0.85, Math.min(viewportHeight * 0.85, rawDelta))
+        const dir: 1 | -1 = rawDelta >= 0 ? 1 : -1
+        waveSeqRef.current += 1
+        setWave({
+          id: waveSeqRef.current,
+          targetY,
+          deltaY: clampedDelta,
+          anchorIndex: targetIndex,
+          direction: dir,
+        })
+      } else {
+        lastScrollYRef.current = targetY
+        scrollViewRef.current.scrollTo({ y: targetY, animated })
+      }
+      return
+    }
+
+    if (flatListRef.current) {
+      try {
+        flatListRef.current.scrollToIndex({
+          index: targetIndex,
+          animated,
+          viewPosition: 0.25,
+        })
+      } catch {}
+    }
+  }, [useCascadeScroll, viewportHeight])
+
+  // Commit scrollTo synchronously right after child useLayoutEffect sets waveAmp=+deltaY
+  useLayoutEffect(() => {
+    if (!wave || !useCascadeScroll || !scrollViewRef.current) return
+    lastScrollYRef.current = wave.targetY
+    scrollViewRef.current.scrollTo({ y: wave.targetY, animated: false })
+  }, [wave, useCascadeScroll])
+
+  // Reset layout cache when song lyrics change
   useEffect(() => {
+    lineLayoutsRef.current = {}
+    lastScrollYRef.current = 0
+    prevActiveRef.current = -1
     isUserScrollingRef.current = false
     setIsBrowsing(false)
+    setWave(null)
     retryCountRef.current = 0
     if (resumeTimerRef.current) {
       clearTimeout(resumeTimerRef.current)
@@ -313,15 +522,19 @@ export default memo(({
     }
     if (!lyricLines.length) return
     const timer = setTimeout(() => {
-      scrollToLine(Math.max(0, activeLineRef.current), false)
-    }, 80)
+      scrollToLine(Math.max(0, activeLineRef.current), false, false)
+    }, 90)
     return () => { clearTimeout(timer) }
   }, [lyricLines, scrollToLine])
 
+  // Cascade on active line change
   useEffect(() => {
     retryCountRef.current = 0
+    const prev = prevActiveRef.current
+    prevActiveRef.current = activeLine
     if (activeLine < 0 || isUserScrollingRef.current) return
-    scrollToLine(activeLine, true)
+    const shouldWave = prev >= 0 && prev !== activeLine
+    scrollToLine(activeLine, true, shouldWave)
   }, [activeLine, scrollToLine])
 
   useEffect(() => {
@@ -340,6 +553,7 @@ export default memo(({
   const handleScrollBeginDrag = useCallback(() => {
     isUserScrollingRef.current = true
     setIsBrowsing(true)
+    setCancelWaveId(id => id + 1)
     onUserInteract?.()
     if (resumeTimerRef.current) {
       clearTimeout(resumeTimerRef.current)
@@ -355,12 +569,12 @@ export default memo(({
       setIsBrowsing(false)
       const current = activeLineRef.current
       if (playerState.isPlay && current >= 0) {
-        scrollToLine(current, true)
+        scrollToLine(current, true, true)
       }
     }, 2400)
   }, [scrollToLine])
 
-  const handleSeek = useCallback((timeSec: number) => {
+  const handleSeek = useCallback((timeSec: number, idx: number) => {
     if (!Number.isFinite(timeSec) || timeSec < 0) return
     isUserScrollingRef.current = false
     setIsBrowsing(false)
@@ -370,25 +584,27 @@ export default memo(({
     }
     onUserInteract?.()
     global.app_event.setProgress(timeSec)
-  }, [onUserInteract])
+    scrollToLine(idx, true, true)
+  }, [onUserInteract, scrollToLine])
 
   const handleScrollToIndexFailed: NonNullable<FlatListType['onScrollToIndexFailed']> = useCallback((info) => {
-    const fallbackOffset = Math.max(0, topSpacerHeight + info.averageItemLength * info.index - viewportHeight * 0.28)
+    const fallbackOffset = Math.max(0, topSpacerHeight + info.averageItemLength * info.index - viewportHeight * 0.25)
     flatListRef.current?.scrollToOffset({ offset: fallbackOffset, animated: false })
     if (retryCountRef.current >= 2) return
     retryCountRef.current += 1
     if (retryTimerRef.current) clearTimeout(retryTimerRef.current)
     retryTimerRef.current = setTimeout(() => {
       retryTimerRef.current = null
-      scrollToLine(info.index, true)
+      scrollToLine(info.index, true, false)
     }, 100)
   }, [scrollToLine, topSpacerHeight, viewportHeight])
 
-  const renderItem: NonNullable<FlatListType['renderItem']> = useCallback(({ item, index }) => {
+  const renderFlatItem: NonNullable<FlatListType['renderItem']> = useCallback(({ item, index }) => {
     const dist = activeLine < 0 ? Math.min(3, index) : Math.min(3, Math.abs(index - activeLine))
     return (
       <AppleLyricLine
         line={item}
+        index={index}
         dist={dist}
         isActive={index === activeLine}
         isPast={activeLine >= 0 && index < activeLine}
@@ -399,10 +615,12 @@ export default memo(({
         inkColor={palette.ink}
         subColor={palette.inkSub}
         pressBg={palette.surfaceCard}
+        wave={null}
+        cancelWaveId={cancelWaveId}
         onSeek={handleSeek}
       />
     )
-  }, [activeLine, isBrowsing, fontSize, lyricAlign, compact, palette.ink, palette.inkSub, palette.surfaceCard, handleSeek])
+  }, [activeLine, isBrowsing, fontSize, lyricAlign, compact, palette.ink, palette.inkSub, palette.surfaceCard, cancelWaveId, handleSeek])
 
   const headerSpacer = useMemo(() => (
     <Pressable onPress={onTapBlank} style={{ minHeight: topSpacerHeight, justifyContent: 'flex-end' }}>
@@ -419,33 +637,75 @@ export default memo(({
       {lyricLines.length === 0
         ? (
           <Pressable style={styles.emptyBox} onPress={onTapBlank}>
-            <AppleIcon name="lyrics" size={30} color={palette.inkMuted} />
-            <Text size={compact ? 15 : 16.5} color={palette.inkMuted} style={styles.emptyText}>
+            <AppleIcon name="lyrics" size={32} color={palette.inkMuted} />
+            <Text size={compact ? 12.5 : 14} color={palette.inkMuted} style={styles.emptyText}>
               暂无歌词
             </Text>
           </Pressable>
           )
-        : (
-          <FlatList
-            ref={flatListRef}
-            data={lyricLines}
-            keyExtractor={(item, idx) => `${idx}_${item.time}`}
-            renderItem={renderItem}
-            contentContainerStyle={{ paddingHorizontal: compact ? 16 : 32 }}
-            showsVerticalScrollIndicator={false}
-            ListHeaderComponent={headerSpacer}
-            ListFooterComponent={footerSpacer}
-            onScrollBeginDrag={handleScrollBeginDrag}
-            onScrollEndDrag={handleScrollEndDrag}
-            onMomentumScrollBegin={handleScrollBeginDrag}
-            onMomentumScrollEnd={handleScrollEndDrag}
-            onScrollToIndexFailed={handleScrollToIndexFailed}
-            fadingEdgeLength={64}
-            initialNumToRender={16}
-            maxToRenderPerBatch={16}
-            windowSize={7}
-          />
-          )}
+        : useCascadeScroll
+          ? (
+            <ScrollView
+              ref={scrollViewRef}
+              contentContainerStyle={{ paddingHorizontal: compact ? 14 : 24 }}
+              showsVerticalScrollIndicator={false}
+              fadingEdgeLength={72}
+              onScroll={handleScroll}
+              scrollEventThrottle={32}
+              onScrollBeginDrag={handleScrollBeginDrag}
+              onScrollEndDrag={handleScrollEndDrag}
+              onMomentumScrollBegin={handleScrollBeginDrag}
+              onMomentumScrollEnd={handleScrollEndDrag}
+            >
+              {headerSpacer}
+              {lyricLines.map((item, index) => {
+                const dist = activeLine < 0 ? Math.min(3, index) : Math.min(3, Math.abs(index - activeLine))
+                return (
+                  <AppleLyricLine
+                    key={`${index}_${item.time}`}
+                    line={item}
+                    index={index}
+                    dist={dist}
+                    isActive={index === activeLine}
+                    isPast={activeLine >= 0 && index < activeLine}
+                    isBrowsing={isBrowsing}
+                    fontSize={fontSize}
+                    align={lyricAlign}
+                    compact={compact}
+                    inkColor={palette.ink}
+                    subColor={palette.inkSub}
+                    pressBg={palette.surfaceCard}
+                    wave={wave}
+                    cancelWaveId={cancelWaveId}
+                    onMeasure={handleMeasureLine}
+                    onSeek={handleSeek}
+                  />
+                )
+              })}
+              {footerSpacer}
+            </ScrollView>
+            )
+          : (
+            <FlatList
+              ref={flatListRef}
+              data={lyricLines}
+              keyExtractor={(item, idx) => `${idx}_${item.time}`}
+              renderItem={renderFlatItem}
+              contentContainerStyle={{ paddingHorizontal: compact ? 14 : 24 }}
+              showsVerticalScrollIndicator={false}
+              ListHeaderComponent={headerSpacer}
+              ListFooterComponent={footerSpacer}
+              onScrollBeginDrag={handleScrollBeginDrag}
+              onScrollEndDrag={handleScrollEndDrag}
+              onMomentumScrollBegin={handleScrollBeginDrag}
+              onMomentumScrollEnd={handleScrollEndDrag}
+              onScrollToIndexFailed={handleScrollToIndexFailed}
+              fadingEdgeLength={72}
+              initialNumToRender={16}
+              maxToRenderPerBatch={16}
+              windowSize={7}
+            />
+            )}
     </View>
   )
 })

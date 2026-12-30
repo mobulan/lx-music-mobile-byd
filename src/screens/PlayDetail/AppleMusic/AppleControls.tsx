@@ -339,12 +339,14 @@ const TactileIconButton = memo(({
 
 export const AppleTrackMetaRow = memo(({
   variant = 'large',
+  compact = false,
   horizontalInset = 24,
   onPressThumb,
   onPressMore,
   onUserInteract,
 }: {
   variant?: 'large' | 'mini'
+  compact?: boolean
   horizontalInset?: number
   onPressThumb?: () => void
   onPressMore: () => void
@@ -393,24 +395,24 @@ export const AppleTrackMetaRow = memo(({
         >
           <MarqueeText
             text={titleText}
-            size={14.5}
+            size={13}
             color={palette.ink}
             style={styles.titleBold}
           />
-          <Text size={12} color={palette.inkSub} numberOfLines={1} style={styles.artistSub}>
+          <Text size={10.5} color={palette.inkSub} numberOfLines={1} style={styles.artistSub}>
             {subtitleText}
           </Text>
         </TouchableOpacity>
         <View style={styles.metaActions}>
           <HeartActionButton
             loved={loved}
-            size={18}
+            size={21}
             color={palette.inkSub}
             onPress={handleToggleLove}
           />
           <TactileIconButton
             icon="more"
-            size={17}
+            size={20}
             color={palette.inkSub}
             onPress={handlePressMore}
           />
@@ -424,24 +426,24 @@ export const AppleTrackMetaRow = memo(({
       <View style={styles.metaTextCol}>
         <MarqueeText
           text={titleText}
-          size={19.5}
+          size={compact ? 15.5 : 17}
           color={palette.ink}
           style={styles.titleBold}
         />
-        <Text size={14.5} color={palette.inkSub} numberOfLines={1} style={styles.artistLarge}>
+        <Text size={compact ? 11.5 : 12} color={palette.inkSub} numberOfLines={1} style={styles.artistLarge}>
           {subtitleText}
         </Text>
       </View>
       <View style={styles.metaActions}>
         <HeartActionButton
           loved={loved}
-          size={19.5}
+          size={compact ? 22 : 25}
           color={palette.inkSub}
           onPress={handleToggleLove}
         />
         <TactileIconButton
           icon="more"
-          size={18}
+          size={compact ? 21 : 23.5}
           color={palette.inkSub}
           onPress={handlePressMore}
         />
@@ -624,8 +626,8 @@ export const AppleTransportRow = memo(({
 }) => {
   const palette = useApplePalette()
   const isPlay = useIsPlay()
-  const skipSize = compact ? 29 : 33
-  const playSize = compact ? 25 : 29
+  const skipSize = compact ? 34 : 38
+  const playSize = compact ? 32 : 36
 
   const handlePrev = useCallback(() => {
     onUserInteract?.()
@@ -684,6 +686,7 @@ const ToolbarCircleBtn = memo(({
   active,
   showDot,
   activeBg,
+  inactiveBg,
   activeColor,
   inactiveColor,
   dotColor,
@@ -695,6 +698,7 @@ const ToolbarCircleBtn = memo(({
   active: boolean
   showDot?: boolean
   activeBg: string
+  inactiveBg: string
   activeColor: string
   inactiveColor: string
   dotColor: string
@@ -725,7 +729,7 @@ const ToolbarCircleBtn = memo(({
             width: circleSize,
             height: circleSize,
             borderRadius: circleSize / 2,
-            backgroundColor: active ? activeBg : 'transparent',
+            backgroundColor: active ? activeBg : inactiveBg,
             transform: [{ scale }],
           },
         ]}
@@ -764,8 +768,8 @@ export const AppleBottomToolbar = memo(({
   const { modeIcon, toggleNextPlayMode, togglePlayMethod } = usePlayModeToggle()
   const isSpecialMode = togglePlayMethod === MUSIC_TOGGLE_MODE.random || togglePlayMethod === MUSIC_TOGGLE_MODE.singleLoop
 
-  const circleSize = compact ? 32 : 35
-  const iconSize = compact ? 16 : 17.5
+  const circleSize = compact ? 36 : 40
+  const iconSize = compact ? 19.5 : 22
 
   const handleLyrics = useCallback(() => {
     onUserInteract?.()
@@ -783,13 +787,14 @@ export const AppleBottomToolbar = memo(({
   }, [onUserInteract, onToggleQueue])
 
   return (
-    <View style={[styles.bottomBar, { paddingHorizontal: horizontalInset + 6 }]}>
+    <View style={[styles.bottomBar, { paddingHorizontal: horizontalInset + 4 }]}>
       <ToolbarCircleBtn
         icon={lyricsActive ? 'lyrics-fill' : 'lyrics'}
         size={iconSize}
         circleSize={circleSize}
         active={lyricsActive}
         activeBg={palette.pillActiveBg}
+        inactiveBg={palette.pillSubtleBg}
         activeColor={palette.pillActiveInk}
         inactiveColor={palette.inkSub}
         dotColor={palette.ink}
@@ -803,6 +808,7 @@ export const AppleBottomToolbar = memo(({
         active={false}
         showDot={isSpecialMode}
         activeBg={palette.pillActiveBg}
+        inactiveBg={palette.pillSubtleBg}
         activeColor={palette.pillActiveInk}
         inactiveColor={isSpecialMode ? palette.ink : palette.inkSub}
         dotColor={palette.ink}
@@ -815,6 +821,7 @@ export const AppleBottomToolbar = memo(({
         circleSize={circleSize}
         active={queueActive}
         activeBg={palette.pillActiveBg}
+        inactiveBg={palette.pillSubtleBg}
         activeColor={palette.pillActiveInk}
         inactiveColor={palette.inkSub}
         dotColor={palette.ink}
@@ -1065,8 +1072,8 @@ export const AppleMoreMenu = memo(forwardRef<AppleMoreMenuType, AppleMoreMenuPro
                     activeOpacity={0.65}
                     onPress={handleAddToPlaylist}
                   >
-                    <AppleIcon name="plus" size={18} color={palette.ink} />
-                    <Text size={12} color={palette.ink} style={styles.quickTileText}>加入歌单</Text>
+                    <AppleIcon name="plus" size={20} color={palette.ink} />
+                    <Text size={11.5} color={palette.ink} style={styles.quickTileText}>加入歌单</Text>
                   </TouchableOpacity>
 
                   <TouchableOpacity
@@ -1074,8 +1081,8 @@ export const AppleMoreMenu = memo(forwardRef<AppleMoreMenuType, AppleMoreMenuPro
                     activeOpacity={0.65}
                     onPress={handleOpenSettings}
                   >
-                    <AppleIcon name="settings" size={18} color={palette.ink} />
-                    <Text size={12} color={palette.ink} style={styles.quickTileText}>设置</Text>
+                    <AppleIcon name="settings" size={20} color={palette.ink} />
+                    <Text size={11.5} color={palette.ink} style={styles.quickTileText}>设置</Text>
                   </TouchableOpacity>
                 </View>
 
@@ -1084,8 +1091,10 @@ export const AppleMoreMenu = memo(forwardRef<AppleMoreMenuType, AppleMoreMenuPro
                 {/* Inline Playback Speed Stepper */}
                 <View style={styles.popoverRow}>
                   <View style={styles.popoverRowLeft}>
-                    <AppleIcon name="speed" size={16} color={palette.inkSub} />
-                    <Text size={13.5} color={palette.ink} style={styles.popoverLabel}>倍速</Text>
+                    <View style={styles.popoverIconBox}>
+                      <AppleIcon name="speed" size={18.5} color={palette.inkSub} />
+                    </View>
+                    <Text size={12.5} color={palette.ink} style={styles.popoverLabel}>倍速</Text>
                   </View>
                   <View style={[styles.stepperGroup, { backgroundColor: palette.glassTileBg }]}>
                     <TouchableOpacity
@@ -1093,14 +1102,14 @@ export const AppleMoreMenu = memo(forwardRef<AppleMoreMenuType, AppleMoreMenuPro
                       activeOpacity={0.6}
                       onPress={() => { stepRate(-1) }}
                     >
-                      <Text size={14} color={palette.ink} style={styles.stepperBtnTxt}>−</Text>
+                      <Text size={13} color={palette.ink} style={styles.stepperBtnTxt}>−</Text>
                     </TouchableOpacity>
                     <TouchableOpacity
                       style={styles.stepperValBtn}
                       activeOpacity={0.6}
                       onPress={() => { applyRate(1.0) }}
                     >
-                      <Text size={12} color={palette.ink} style={styles.stepperValTxt}>
+                      <Text size={11.5} color={palette.ink} style={styles.stepperValTxt}>
                         {playbackRate.toFixed(2).replace(/\.00$/, '.0')}×
                       </Text>
                     </TouchableOpacity>
@@ -1109,7 +1118,7 @@ export const AppleMoreMenu = memo(forwardRef<AppleMoreMenuType, AppleMoreMenuPro
                       activeOpacity={0.6}
                       onPress={() => { stepRate(1) }}
                     >
-                      <Text size={14} color={palette.ink} style={styles.stepperBtnTxt}>+</Text>
+                      <Text size={13} color={palette.ink} style={styles.stepperBtnTxt}>+</Text>
                     </TouchableOpacity>
                   </View>
                 </View>
@@ -1117,8 +1126,10 @@ export const AppleMoreMenu = memo(forwardRef<AppleMoreMenuType, AppleMoreMenuPro
                 {/* Inline Lyric Font Size Stepper */}
                 <View style={[styles.popoverRow, direction === 'horizontal' ? { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: palette.hairline } : undefined]}>
                   <View style={styles.popoverRowLeft}>
-                    <AppleIcon name="text-size" size={16} color={palette.inkSub} />
-                    <Text size={13.5} color={palette.ink} style={styles.popoverLabel}>歌词字号</Text>
+                    <View style={styles.popoverIconBox}>
+                      <AppleIcon name="text-size" size={18.5} color={palette.inkSub} />
+                    </View>
+                    <Text size={12.5} color={palette.ink} style={styles.popoverLabel}>歌词字号</Text>
                   </View>
                   <View style={[styles.stepperGroup, { backgroundColor: palette.glassTileBg }]}>
                     <TouchableOpacity
@@ -1126,10 +1137,10 @@ export const AppleMoreMenu = memo(forwardRef<AppleMoreMenuType, AppleMoreMenuPro
                       activeOpacity={0.6}
                       onPress={() => { stepLrcSize(-20) }}
                     >
-                      <Text size={14} color={palette.ink} style={styles.stepperBtnTxt}>−</Text>
+                      <Text size={13} color={palette.ink} style={styles.stepperBtnTxt}>−</Text>
                     </TouchableOpacity>
                     <View style={styles.stepperValBtn}>
-                      <Text size={12} color={palette.ink} style={styles.stepperValTxt}>
+                      <Text size={11.5} color={palette.ink} style={styles.stepperValTxt}>
                         {displayLrcSize}
                       </Text>
                     </View>
@@ -1138,7 +1149,7 @@ export const AppleMoreMenu = memo(forwardRef<AppleMoreMenuType, AppleMoreMenuPro
                       activeOpacity={0.6}
                       onPress={() => { stepLrcSize(20) }}
                     >
-                      <Text size={14} color={palette.ink} style={styles.stepperBtnTxt}>+</Text>
+                      <Text size={13} color={palette.ink} style={styles.stepperBtnTxt}>+</Text>
                     </TouchableOpacity>
                   </View>
                 </View>
@@ -1153,14 +1164,16 @@ export const AppleMoreMenu = memo(forwardRef<AppleMoreMenuType, AppleMoreMenuPro
                         onPress={handleToggleDesktopLyric}
                       >
                         <View style={styles.popoverRowLeft}>
-                          <AppleIcon
-                            name={enabledDesktopLyric ? 'lyrics-fill' : 'lyrics'}
-                            size={16}
-                            color={enabledDesktopLyric ? APPLE_ACCENT_RED : palette.inkSub}
-                          />
-                          <Text size={13.5} color={palette.ink} style={styles.popoverLabel}>桌面歌词</Text>
+                          <View style={styles.popoverIconBox}>
+                            <AppleIcon
+                              name={enabledDesktopLyric ? 'lyrics-fill' : 'lyrics'}
+                              size={18.5}
+                              color={enabledDesktopLyric ? APPLE_ACCENT_RED : palette.inkSub}
+                            />
+                          </View>
+                          <Text size={12.5} color={palette.ink} style={styles.popoverLabel}>桌面歌词</Text>
                         </View>
-                        <Text size={12} color={enabledDesktopLyric ? APPLE_ACCENT_RED : palette.inkMuted}>
+                        <Text size={11.5} color={enabledDesktopLyric ? APPLE_ACCENT_RED : palette.inkMuted} style={styles.popoverRightMeta}>
                           {enabledDesktopLyric ? '开' : '关'}
                         </Text>
                       </TouchableOpacity>
@@ -1171,14 +1184,16 @@ export const AppleMoreMenu = memo(forwardRef<AppleMoreMenuType, AppleMoreMenuPro
                         onPress={handleOpenTimeout}
                       >
                         <View style={styles.popoverRowLeft}>
-                          <AppleIcon
-                            name="timer"
-                            size={16}
-                            color={timeInfo.active ? APPLE_ACCENT_RED : palette.inkSub}
-                          />
-                          <Text size={13.5} color={palette.ink} style={styles.popoverLabel}>定时退出</Text>
+                          <View style={styles.popoverIconBox}>
+                            <AppleIcon
+                              name="timer"
+                              size={18.5}
+                              color={timeInfo.active ? APPLE_ACCENT_RED : palette.inkSub}
+                            />
+                          </View>
+                          <Text size={12.5} color={palette.ink} style={styles.popoverLabel}>定时退出</Text>
                         </View>
-                        <Text size={12} color={timeInfo.active ? APPLE_ACCENT_RED : palette.inkMuted}>
+                        <Text size={11.5} color={timeInfo.active ? APPLE_ACCENT_RED : palette.inkMuted} style={styles.popoverRightMeta}>
                           {timeInfo.active ? '已开' : ''}
                         </Text>
                       </TouchableOpacity>
@@ -1189,10 +1204,12 @@ export const AppleMoreMenu = memo(forwardRef<AppleMoreMenuType, AppleMoreMenuPro
                         onPress={handleOpenComments}
                       >
                         <View style={styles.popoverRowLeft}>
-                          <AppleIcon name="comment" size={16} color={palette.inkSub} />
-                          <Text size={13.5} color={palette.ink} style={styles.popoverLabel}>评论</Text>
+                          <View style={styles.popoverIconBox}>
+                            <AppleIcon name="comment" size={18.5} color={palette.inkSub} />
+                          </View>
+                          <Text size={12.5} color={palette.ink} style={styles.popoverLabel}>评论</Text>
                         </View>
-                        <AppleIcon name="chevron-right" size={14} color={palette.inkMuted} />
+                        <AppleIcon name="chevron-right" size={16} color={palette.inkSub} />
                       </TouchableOpacity>
                     </>
                     )
@@ -1289,11 +1306,11 @@ const styles = StyleSheet.create({
   metaActions: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 2,
+    gap: 6,
   },
   framelessBtn: {
-    width: 32,
-    height: 32,
+    width: 38,
+    height: 38,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -1303,39 +1320,39 @@ const styles = StyleSheet.create({
     justifyContent: 'space-evenly',
   },
   transportBtn: {
-    width: 52,
-    height: 44,
+    width: 60,
+    height: 52,
     alignItems: 'center',
     justifyContent: 'center',
   },
   playMainBtn: {
-    width: 60,
-    height: 48,
+    width: 68,
+    height: 56,
     alignItems: 'center',
     justifyContent: 'center',
   },
   pressHalo: {
     position: 'absolute',
-    width: 44,
-    height: 44,
-    borderRadius: 22,
+    width: 54,
+    height: 54,
+    borderRadius: 27,
   },
   pressHaloLarge: {
     position: 'absolute',
-    width: 48,
-    height: 48,
-    borderRadius: 24,
+    width: 60,
+    height: 60,
+    borderRadius: 30,
   },
   bottomBar: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingTop: 2,
-    paddingBottom: 9,
+    paddingTop: 4,
+    paddingBottom: 10,
   },
   toolbarSlot: {
-    width: 40,
-    height: 38,
+    width: 46,
+    height: 44,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -1345,50 +1362,50 @@ const styles = StyleSheet.create({
   },
   modeActiveDot: {
     position: 'absolute',
-    bottom: 0,
-    width: 3.5,
-    height: 3.5,
+    bottom: -1,
+    width: 4,
+    height: 4,
     borderRadius: 2,
   },
   popoverBackdrop: {
     flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.34)',
+    backgroundColor: 'rgba(0,0,0,0.40)',
   },
   popoverAlignVertical: {
     justifyContent: 'flex-end',
     alignItems: 'flex-end',
     paddingRight: 16,
-    paddingBottom: 158,
+    paddingBottom: 164,
   },
   popoverAlignVerticalTop: {
     justifyContent: 'flex-start',
     alignItems: 'flex-end',
     paddingRight: 16,
-    paddingTop: 88,
+    paddingTop: 112,
   },
   popoverAlignHorizontal: {
     justifyContent: 'center',
     alignItems: 'flex-start',
-    paddingLeft: 28,
+    paddingLeft: '14%',
   },
   popoverCard: {
-    width: 256,
+    width: 268,
     borderRadius: 22,
     borderWidth: 1,
-    padding: 12,
-    elevation: 18,
+    padding: 13,
+    elevation: 20,
   },
   quickTileRow: {
     flexDirection: 'row',
-    gap: 8,
+    gap: 10,
   },
   quickTile: {
     flex: 1,
-    height: 54,
+    height: 58,
     borderRadius: 14,
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 4,
+    gap: 5,
   },
   quickTileText: {
     fontWeight: '600',
@@ -1401,15 +1418,24 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    minHeight: 40,
-    paddingHorizontal: 4,
+    minHeight: 44,
+    paddingHorizontal: 2,
   },
   popoverRowLeft: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 9,
+    gap: 10,
+  },
+  popoverIconBox: {
+    width: 22,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   popoverLabel: {
+    fontWeight: '500',
+  },
+  popoverRightMeta: {
+    paddingRight: 2,
     fontWeight: '500',
   },
   stepperGroup: {
@@ -1419,8 +1445,8 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
   },
   stepperBtn: {
-    width: 30,
-    height: 28,
+    width: 32,
+    height: 30,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -1428,8 +1454,8 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   stepperValBtn: {
-    minWidth: 42,
-    height: 28,
+    minWidth: 44,
+    height: 30,
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 4,
