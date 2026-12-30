@@ -123,3 +123,18 @@ export const subscribeModeHud = (listener: ModeHudListener): (() => void) => {
   hudListeners.add(listener)
   return () => { hudListeners.delete(listener) }
 }
+
+// --- Skip-button conveyor animation bus (syncs steering-wheel RemoteNext/RemotePrevious with on-screen << / >>) ---
+type SkipPulseListener = (dir: TrackSwitchDirection) => void
+const skipPulseListeners = new Set<SkipPulseListener>()
+
+export const emitSkipButtonPulse = (dir: TrackSwitchDirection) => {
+  skipPulseListeners.forEach(fn => {
+    try { fn(dir) } catch {}
+  })
+}
+
+export const subscribeSkipButtonPulse = (listener: SkipPulseListener): (() => void) => {
+  skipPulseListeners.add(listener)
+  return () => { skipPulseListeners.delete(listener) }
+}

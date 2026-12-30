@@ -13,6 +13,8 @@ export type AppleIconName =
   | 'back'
   | 'prev'
   | 'next'
+  | 'tri-left'
+  | 'tri-right'
   | 'play'
   | 'pause'
   | 'heart'

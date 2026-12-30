@@ -402,6 +402,18 @@ const GLYPHS = [
     ],
   },
   {
+    name: 'tri-left',
+    contours: () => [
+      ensureWinding(roundedPolyPts([[6.55, 12.0], [17.45, 5.2], [17.45, 18.8]], 1.65), false),
+    ],
+  },
+  {
+    name: 'tri-right',
+    contours: () => [
+      ensureWinding(roundedPolyPts([[17.45, 12.0], [6.55, 5.2], [6.55, 18.8]], 1.65), false),
+    ],
+  },
+  {
     name: 'play',
     contours: () => [
       ensureWinding(roundedPolyPts([[5.8, 3.8], [20.4, 12.0], [5.8, 20.2]], 2.2), false),

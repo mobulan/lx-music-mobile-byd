@@ -43,6 +43,7 @@ import {
   type ModeHudPayload,
   normalizePlayMode,
   subscribeModeHud,
+  subscribeSkipButtonPulse,
   subscribeTrackSwitchGuard,
 } from './trackTransition'
 import {
@@ -53,6 +54,16 @@ import {
   PLAY_MORPH_SWAP_MS,
   RESUME_COVER_CURVE,
   runKnotClock,
+  SKIP_CONVEYOR_DURATION_MS,
+  SKIP_HALO_OPACITY,
+  SKIP_L_SCALE,
+  SKIP_L_TX,
+  SKIP_N_OPACITY,
+  SKIP_N_SCALE,
+  SKIP_N_TX,
+  SKIP_R_OPACITY,
+  SKIP_R_SCALE,
+  SKIP_R_TX,
 } from './motionCurves'
 
 const ICON_HIT_SLOP = { top: 8, bottom: 8, left: 8, right: 8 }
@@ -689,6 +700,16 @@ export const AppleProgressSection = memo(({
   )
 })
 
+/**
+ * Authentic Apple Music SF Symbols 3-triangle conveyor skip button (`<<` / `>>`):
+ * - Touch-down: fixed-radius translucent circular halo snaps ON + subtle 0.88x press dip
+ * - Release (or car steering-wheel RemoteNext/RemotePrevious):
+ *   - R exits & vanishes over 100ms
+ *   - L glides smoothly from inner slot to outer slot (dipping 0.85x mid-flight, overshooting 1.055x -> 1.00x)
+ *   - N grows & fades in from behind (17ms..250ms) and locks in with matching 1.055x -> 1.00x settle
+ *   - Fixed-diameter circular halo fades out smoothly over 383ms
+ * - 100% GPU native driver driven by a single 417ms linear clock with exact 60fps measured knots.
+ */
 const SkipControlButton = memo(({
   icon,
   size,
@@ -702,28 +723,109 @@ const SkipControlButton = memo(({
   haloColor: string
   onPress: () => void
 }) => {
-  const scaleX = useRef(new Animated.Value(1)).current
-  const scaleY = useRef(new Animated.Value(1)).current
-  const haloOpacity = useRef(new Animated.Value(0)).current
-  const haloScale = useRef(new Animated.Value(0.84)).current
+  const dir = icon === 'next' ? 1 : -1
+  const triGlyph: AppleIconName = icon === 'next' ? 'tri-right' : 'tri-left'
+  const haloDiameter = Math.round(size * 1.48)
+
+  const pressScale = useRef(new Animated.Value(1)).current
+  const pressHalo = useRef(new Animated.Value(0)).current
+  const conveyorClock = useRef(new Animated.Value(SKIP_CONVEYOR_DURATION_MS)).current
+  const activeConveyorRef = useRef<Animated.CompositeAnimation | null>(null)
+  const lastTriggerAtRef = useRef(0)
+  const didPressRef = useRef(false)
+
+  const triggerConveyor = useCallback(() => {
+    const now = Date.now()
+    if (now - lastTriggerAtRef.current < 90) return
+    lastTriggerAtRef.current = now
+
+    pressScale.stopAnimation()
+    pressHalo.stopAnimation()
+    pressScale.setValue(1)
+    pressHalo.setValue(0)
+
+    activeConveyorRef.current?.stop()
+    activeConveyorRef.current = runKnotClock(conveyorClock, SKIP_CONVEYOR_DURATION_MS)
+  }, [conveyorClock, pressScale, pressHalo])
+
+  // Sync car steering-wheel RemoteNext / RemotePrevious with the on-screen << / >> conveyor animation
+  useEffect(() => {
+    const unsub = subscribeSkipButtonPulse((pulseDir) => {
+      if (pulseDir === dir) {
+        triggerConveyor()
+      }
+    })
+    return () => {
+      unsub()
+      activeConveyorRef.current?.stop()
+      pressScale.stopAnimation()
+      pressHalo.stopAnimation()
+    }
+  }, [dir, triggerConveyor, pressScale, pressHalo])
+
+  const rTx = useMemo(
+    () => conveyorClock.interpolate({
+      inputRange: SKIP_R_TX.inputRange,
+      outputRange: SKIP_R_TX.outputRange.map(v => v * dir * size),
+      extrapolate: 'clamp',
+    }),
+    [conveyorClock, dir, size],
+  )
+  const rScale = useMemo(() => interpolateKnot(conveyorClock, SKIP_R_SCALE), [conveyorClock])
+  const rOpacity = useMemo(() => interpolateKnot(conveyorClock, SKIP_R_OPACITY), [conveyorClock])
+
+  const lTx = useMemo(
+    () => conveyorClock.interpolate({
+      inputRange: SKIP_L_TX.inputRange,
+      outputRange: SKIP_L_TX.outputRange.map(v => v * dir * size),
+      extrapolate: 'clamp',
+    }),
+    [conveyorClock, dir, size],
+  )
+  const lScale = useMemo(() => interpolateKnot(conveyorClock, SKIP_L_SCALE), [conveyorClock])
+
+  const nTx = useMemo(
+    () => conveyorClock.interpolate({
+      inputRange: SKIP_N_TX.inputRange,
+      outputRange: SKIP_N_TX.outputRange.map(v => v * dir * size),
+      extrapolate: 'clamp',
+    }),
+    [conveyorClock, dir, size],
+  )
+  const nScale = useMemo(() => interpolateKnot(conveyorClock, SKIP_N_SCALE), [conveyorClock])
+  const nOpacity = useMemo(() => interpolateKnot(conveyorClock, SKIP_N_OPACITY), [conveyorClock])
+
+  const conveyorHalo = useMemo(() => interpolateKnot(conveyorClock, SKIP_HALO_OPACITY), [conveyorClock])
+  const combinedHaloOpacity = useMemo(
+    () => Animated.add(pressHalo, conveyorHalo).interpolate({
+      inputRange: [0, 1, 2],
+      outputRange: [0, 1, 1],
+      extrapolate: 'clamp',
+    }),
+    [pressHalo, conveyorHalo],
+  )
 
   const handleIn = useCallback(() => {
+    didPressRef.current = false
     Animated.parallel([
-      Animated.timing(scaleX, { toValue: 0.85, duration: 90, easing: Easing.out(Easing.quad), useNativeDriver: true }),
-      Animated.timing(scaleY, { toValue: 0.94, duration: 90, easing: Easing.out(Easing.quad), useNativeDriver: true }),
-      Animated.timing(haloOpacity, { toValue: 1, duration: 90, useNativeDriver: true }),
-      Animated.timing(haloScale, { toValue: 1, duration: 120, easing: Easing.out(Easing.quad), useNativeDriver: true }),
+      Animated.timing(pressScale, { toValue: 0.88, duration: 65, easing: Easing.out(Easing.quad), useNativeDriver: true }),
+      Animated.timing(pressHalo, { toValue: 1, duration: 28, useNativeDriver: true }),
     ]).start()
-  }, [scaleX, scaleY, haloOpacity, haloScale])
+  }, [pressScale, pressHalo])
 
   const handleOut = useCallback(() => {
+    if (didPressRef.current) return
     Animated.parallel([
-      Animated.spring(scaleX, { toValue: 1, tension: 260, friction: 16, useNativeDriver: true }),
-      Animated.spring(scaleY, { toValue: 1, tension: 260, friction: 16, useNativeDriver: true }),
-      Animated.timing(haloOpacity, { toValue: 0, duration: 220, useNativeDriver: true }),
-      Animated.timing(haloScale, { toValue: 0.86, duration: 220, useNativeDriver: true }),
+      Animated.spring(pressScale, { toValue: 1, tension: 260, friction: 18, useNativeDriver: true }),
+      Animated.timing(pressHalo, { toValue: 0, duration: 190, useNativeDriver: true }),
     ]).start()
-  }, [scaleX, scaleY, haloOpacity, haloScale])
+  }, [pressScale, pressHalo])
+
+  const handlePress = useCallback(() => {
+    didPressRef.current = true
+    triggerConveyor()
+    onPress()
+  }, [triggerConveyor, onPress])
 
   return (
     <Pressable
@@ -731,21 +833,66 @@ const SkipControlButton = memo(({
       hitSlop={ICON_HIT_SLOP}
       onPressIn={handleIn}
       onPressOut={handleOut}
-      onPress={onPress}
+      onPress={handlePress}
     >
       <Animated.View
         pointerEvents="none"
         style={[
           styles.pressHalo,
           {
+            width: haloDiameter,
+            height: haloDiameter,
+            borderRadius: haloDiameter / 2,
             backgroundColor: haloColor,
-            opacity: haloOpacity,
-            transform: [{ scale: haloScale }],
+            opacity: combinedHaloOpacity,
           },
         ]}
       />
-      <Animated.View style={{ transform: [{ scaleX }, { scaleY }] }}>
-        <AppleIcon name={icon} size={size} color={color} />
+      <Animated.View
+        style={[
+          styles.skipConveyorStage,
+          {
+            width: size,
+            height: size,
+            transform: [{ scale: pressScale }],
+          },
+        ]}
+      >
+        <Animated.View
+          pointerEvents="none"
+          style={[
+            styles.skipTriLayer,
+            {
+              opacity: rOpacity,
+              transform: [{ translateX: rTx }, { scale: rScale }],
+            },
+          ]}
+        >
+          <AppleIcon name={triGlyph} size={size} color={color} />
+        </Animated.View>
+        <Animated.View
+          pointerEvents="none"
+          style={[
+            styles.skipTriLayer,
+            {
+              transform: [{ translateX: lTx }, { scale: lScale }],
+            },
+          ]}
+        >
+          <AppleIcon name={triGlyph} size={size} color={color} />
+        </Animated.View>
+        <Animated.View
+          pointerEvents="none"
+          style={[
+            styles.skipTriLayer,
+            {
+              opacity: nOpacity,
+              transform: [{ translateX: nTx }, { scale: nScale }],
+            },
+          ]}
+        >
+          <AppleIcon name={triGlyph} size={size} color={color} />
+        </Animated.View>
       </Animated.View>
     </Pressable>
   )
@@ -1675,8 +1822,22 @@ const styles = StyleSheet.create({
     justifyContent: 'space-evenly',
   },
   transportBtn: {
-    width: 60,
-    height: 52,
+    width: 64,
+    height: 60,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  skipConveyorStage: {
+    position: 'relative',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  skipTriLayer: {
+    position: 'absolute',
+    left: 0,
+    top: 0,
+    right: 0,
+    bottom: 0,
     alignItems: 'center',
     justifyContent: 'center',
   },

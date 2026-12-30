@@ -20,7 +20,7 @@ import {
   removeTempPlayList,
 } from '@/core/player/tempPlayList'
 import { playQueueEngine, type QueueItem } from '@/plugins/playQueue'
-import { clearTrackSwitchGuard, markTrackSwitch } from '@/screens/PlayDetail/AppleMusic/trackTransition'
+import { clearTrackSwitchGuard, emitSkipButtonPulse, markTrackSwitch } from '@/screens/PlayDetail/AppleMusic/trackTransition'
 import { getMusicUrl, getPicPath, getLyricInfo } from '@/core/music'
 import { requestMsg } from '@/utils/message'
 import { getRandom } from '@/utils/common'
@@ -482,10 +482,12 @@ export const playNext = async(isAutoToggle = false): Promise<void> => {
       return
     }
     markTrackSwitch(1)
+    if (!isAutoToggle) emitSkipButtonPulse(1)
     await playFromQueueItem(nextItem)
     return
   }
   markTrackSwitch(1)
+  if (!isAutoToggle) emitSkipButtonPulse(1)
 
   if (playerState.tempPlayList.length) { // 如果稍后播放列表存在歌曲则直接播放改列表的歌曲
     const playMusicInfo = playerState.tempPlayList[0]
@@ -593,10 +595,12 @@ export const playPrev = async(isAutoToggle = false): Promise<void> => {
       return
     }
     markTrackSwitch(-1)
+    if (!isAutoToggle) emitSkipButtonPulse(-1)
     await playFromQueueItem(prevItem)
     return
   }
   markTrackSwitch(-1)
+  if (!isAutoToggle) emitSkipButtonPulse(-1)
 
   const playMusicInfo = playerState.playMusicInfo
   if (playMusicInfo.musicInfo == null) return handleToggleStop()

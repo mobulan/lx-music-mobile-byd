@@ -78,14 +78,14 @@
         "isMulticolor2": false,
         "grid": 24,
         "tags": [
-          "play"
+          "tri-left"
         ]
       },
       "attrs": [],
       "properties": {
         "order": 4,
         "id": 4,
-        "name": "play",
+        "name": "tri-left",
         "prevSize": 24,
         "code": 59651
       },
@@ -101,14 +101,14 @@
         "isMulticolor2": false,
         "grid": 24,
         "tags": [
-          "pause"
+          "tri-right"
         ]
       },
       "attrs": [],
       "properties": {
         "order": 5,
         "id": 5,
-        "name": "pause",
+        "name": "tri-right",
         "prevSize": 24,
         "code": 59652
       },
@@ -124,14 +124,14 @@
         "isMulticolor2": false,
         "grid": 24,
         "tags": [
-          "heart-fill"
+          "play"
         ]
       },
       "attrs": [],
       "properties": {
         "order": 6,
         "id": 6,
-        "name": "heart-fill",
+        "name": "play",
         "prevSize": 24,
         "code": 59653
       },
@@ -147,14 +147,14 @@
         "isMulticolor2": false,
         "grid": 24,
         "tags": [
-          "heart"
+          "pause"
         ]
       },
       "attrs": [],
       "properties": {
         "order": 7,
         "id": 7,
-        "name": "heart",
+        "name": "pause",
         "prevSize": 24,
         "code": 59654
       },
@@ -170,14 +170,14 @@
         "isMulticolor2": false,
         "grid": 24,
         "tags": [
-          "more"
+          "heart-fill"
         ]
       },
       "attrs": [],
       "properties": {
         "order": 8,
         "id": 8,
-        "name": "more",
+        "name": "heart-fill",
         "prevSize": 24,
         "code": 59655
       },
@@ -193,14 +193,14 @@
         "isMulticolor2": false,
         "grid": 24,
         "tags": [
-          "lyrics"
+          "heart"
         ]
       },
       "attrs": [],
       "properties": {
         "order": 9,
         "id": 9,
-        "name": "lyrics",
+        "name": "heart",
         "prevSize": 24,
         "code": 59656
       },
@@ -216,14 +216,14 @@
         "isMulticolor2": false,
         "grid": 24,
         "tags": [
-          "lyrics-fill"
+          "more"
         ]
       },
       "attrs": [],
       "properties": {
         "order": 10,
         "id": 10,
-        "name": "lyrics-fill",
+        "name": "more",
         "prevSize": 24,
         "code": 59657
       },
@@ -239,14 +239,14 @@
         "isMulticolor2": false,
         "grid": 24,
         "tags": [
-          "queue"
+          "lyrics"
         ]
       },
       "attrs": [],
       "properties": {
         "order": 11,
         "id": 11,
-        "name": "queue",
+        "name": "lyrics",
         "prevSize": 24,
         "code": 59658
       },
@@ -262,14 +262,14 @@
         "isMulticolor2": false,
         "grid": 24,
         "tags": [
-          "shuffle"
+          "lyrics-fill"
         ]
       },
       "attrs": [],
       "properties": {
         "order": 12,
         "id": 12,
-        "name": "shuffle",
+        "name": "lyrics-fill",
         "prevSize": 24,
         "code": 59659
       },
@@ -285,14 +285,14 @@
         "isMulticolor2": false,
         "grid": 24,
         "tags": [
-          "repeat"
+          "queue"
         ]
       },
       "attrs": [],
       "properties": {
         "order": 13,
         "id": 13,
-        "name": "repeat",
+        "name": "queue",
         "prevSize": 24,
         "code": 59660
       },
@@ -308,14 +308,14 @@
         "isMulticolor2": false,
         "grid": 24,
         "tags": [
-          "repeat-one"
+          "shuffle"
         ]
       },
       "attrs": [],
       "properties": {
         "order": 14,
         "id": 14,
-        "name": "repeat-one",
+        "name": "shuffle",
         "prevSize": 24,
         "code": 59661
       },
@@ -331,14 +331,14 @@
         "isMulticolor2": false,
         "grid": 24,
         "tags": [
-          "order"
+          "repeat"
         ]
       },
       "attrs": [],
       "properties": {
         "order": 15,
         "id": 15,
-        "name": "order",
+        "name": "repeat",
         "prevSize": 24,
         "code": 59662
       },
@@ -354,14 +354,14 @@
         "isMulticolor2": false,
         "grid": 24,
         "tags": [
-          "single-stop"
+          "repeat-one"
         ]
       },
       "attrs": [],
       "properties": {
         "order": 16,
         "id": 16,
-        "name": "single-stop",
+        "name": "repeat-one",
         "prevSize": 24,
         "code": 59663
       },
@@ -377,14 +377,14 @@
         "isMulticolor2": false,
         "grid": 24,
         "tags": [
-          "history"
+          "order"
         ]
       },
       "attrs": [],
       "properties": {
         "order": 17,
         "id": 17,
-        "name": "history",
+        "name": "order",
         "prevSize": 24,
         "code": 59664
       },
@@ -400,14 +400,14 @@
         "isMulticolor2": false,
         "grid": 24,
         "tags": [
-          "sparkles"
+          "single-stop"
         ]
       },
       "attrs": [],
       "properties": {
         "order": 18,
         "id": 18,
-        "name": "sparkles",
+        "name": "single-stop",
         "prevSize": 24,
         "code": 59665
       },
@@ -423,14 +423,14 @@
         "isMulticolor2": false,
         "grid": 24,
         "tags": [
-          "drag"
+          "history"
         ]
       },
       "attrs": [],
       "properties": {
         "order": 19,
         "id": 19,
-        "name": "drag",
+        "name": "history",
         "prevSize": 24,
         "code": 59666
       },
@@ -446,14 +446,14 @@
         "isMulticolor2": false,
         "grid": 24,
         "tags": [
-          "plus"
+          "sparkles"
         ]
       },
       "attrs": [],
       "properties": {
         "order": 20,
         "id": 20,
-        "name": "plus",
+        "name": "sparkles",
         "prevSize": 24,
         "code": 59667
       },
@@ -469,14 +469,14 @@
         "isMulticolor2": false,
         "grid": 24,
         "tags": [
-          "settings"
+          "drag"
         ]
       },
       "attrs": [],
       "properties": {
         "order": 21,
         "id": 21,
-        "name": "settings",
+        "name": "drag",
         "prevSize": 24,
         "code": 59668
       },
@@ -492,14 +492,14 @@
         "isMulticolor2": false,
         "grid": 24,
         "tags": [
-          "trash"
+          "plus"
         ]
       },
       "attrs": [],
       "properties": {
         "order": 22,
         "id": 22,
-        "name": "trash",
+        "name": "plus",
         "prevSize": 24,
         "code": 59669
       },
@@ -515,14 +515,14 @@
         "isMulticolor2": false,
         "grid": 24,
         "tags": [
-          "reshuffle"
+          "settings"
         ]
       },
       "attrs": [],
       "properties": {
         "order": 23,
         "id": 23,
-        "name": "reshuffle",
+        "name": "settings",
         "prevSize": 24,
         "code": 59670
       },
@@ -538,14 +538,14 @@
         "isMulticolor2": false,
         "grid": 24,
         "tags": [
-          "play-next"
+          "trash"
         ]
       },
       "attrs": [],
       "properties": {
         "order": 24,
         "id": 24,
-        "name": "play-next",
+        "name": "trash",
         "prevSize": 24,
         "code": 59671
       },
@@ -561,14 +561,14 @@
         "isMulticolor2": false,
         "grid": 24,
         "tags": [
-          "pin-top"
+          "reshuffle"
         ]
       },
       "attrs": [],
       "properties": {
         "order": 25,
         "id": 25,
-        "name": "pin-top",
+        "name": "reshuffle",
         "prevSize": 24,
         "code": 59672
       },
@@ -584,14 +584,14 @@
         "isMulticolor2": false,
         "grid": 24,
         "tags": [
-          "arrow-up"
+          "play-next"
         ]
       },
       "attrs": [],
       "properties": {
         "order": 26,
         "id": 26,
-        "name": "arrow-up",
+        "name": "play-next",
         "prevSize": 24,
         "code": 59673
       },
@@ -607,14 +607,14 @@
         "isMulticolor2": false,
         "grid": 24,
         "tags": [
-          "arrow-down"
+          "pin-top"
         ]
       },
       "attrs": [],
       "properties": {
         "order": 27,
         "id": 27,
-        "name": "arrow-down",
+        "name": "pin-top",
         "prevSize": 24,
         "code": 59674
       },
@@ -630,14 +630,14 @@
         "isMulticolor2": false,
         "grid": 24,
         "tags": [
-          "chevron-down"
+          "arrow-up"
         ]
       },
       "attrs": [],
       "properties": {
         "order": 28,
         "id": 28,
-        "name": "chevron-down",
+        "name": "arrow-up",
         "prevSize": 24,
         "code": 59675
       },
@@ -653,14 +653,14 @@
         "isMulticolor2": false,
         "grid": 24,
         "tags": [
-          "chevron-up"
+          "arrow-down"
         ]
       },
       "attrs": [],
       "properties": {
         "order": 29,
         "id": 29,
-        "name": "chevron-up",
+        "name": "arrow-down",
         "prevSize": 24,
         "code": 59676
       },
@@ -676,14 +676,14 @@
         "isMulticolor2": false,
         "grid": 24,
         "tags": [
-          "chevron-right"
+          "chevron-down"
         ]
       },
       "attrs": [],
       "properties": {
         "order": 30,
         "id": 30,
-        "name": "chevron-right",
+        "name": "chevron-down",
         "prevSize": 24,
         "code": 59677
       },
@@ -699,14 +699,14 @@
         "isMulticolor2": false,
         "grid": 24,
         "tags": [
-          "close"
+          "chevron-up"
         ]
       },
       "attrs": [],
       "properties": {
         "order": 31,
         "id": 31,
-        "name": "close",
+        "name": "chevron-up",
         "prevSize": 24,
         "code": 59678
       },
@@ -722,14 +722,14 @@
         "isMulticolor2": false,
         "grid": 24,
         "tags": [
-          "search"
+          "chevron-right"
         ]
       },
       "attrs": [],
       "properties": {
         "order": 32,
         "id": 32,
-        "name": "search",
+        "name": "chevron-right",
         "prevSize": 24,
         "code": 59679
       },
@@ -745,14 +745,14 @@
         "isMulticolor2": false,
         "grid": 24,
         "tags": [
-          "speed"
+          "close"
         ]
       },
       "attrs": [],
       "properties": {
         "order": 33,
         "id": 33,
-        "name": "speed",
+        "name": "close",
         "prevSize": 24,
         "code": 59680
       },
@@ -768,14 +768,14 @@
         "isMulticolor2": false,
         "grid": 24,
         "tags": [
-          "text-size"
+          "search"
         ]
       },
       "attrs": [],
       "properties": {
         "order": 34,
         "id": 34,
-        "name": "text-size",
+        "name": "search",
         "prevSize": 24,
         "code": 59681
       },
@@ -791,14 +791,14 @@
         "isMulticolor2": false,
         "grid": 24,
         "tags": [
-          "timer"
+          "speed"
         ]
       },
       "attrs": [],
       "properties": {
         "order": 35,
         "id": 35,
-        "name": "timer",
+        "name": "speed",
         "prevSize": 24,
         "code": 59682
       },
@@ -814,14 +814,14 @@
         "isMulticolor2": false,
         "grid": 24,
         "tags": [
-          "comment"
+          "text-size"
         ]
       },
       "attrs": [],
       "properties": {
         "order": 36,
         "id": 36,
-        "name": "comment",
+        "name": "text-size",
         "prevSize": 24,
         "code": 59683
       },
@@ -837,20 +837,66 @@
         "isMulticolor2": false,
         "grid": 24,
         "tags": [
-          "check"
+          "timer"
         ]
       },
       "attrs": [],
       "properties": {
         "order": 37,
         "id": 37,
-        "name": "check",
+        "name": "timer",
         "prevSize": 24,
         "code": 59684
       },
       "setIdx": 0,
       "setId": 1,
       "iconIdx": 36
+    },
+    {
+      "icon": {
+        "paths": [],
+        "attrs": [],
+        "isMulticolor": false,
+        "isMulticolor2": false,
+        "grid": 24,
+        "tags": [
+          "comment"
+        ]
+      },
+      "attrs": [],
+      "properties": {
+        "order": 38,
+        "id": 38,
+        "name": "comment",
+        "prevSize": 24,
+        "code": 59685
+      },
+      "setIdx": 0,
+      "setId": 1,
+      "iconIdx": 37
+    },
+    {
+      "icon": {
+        "paths": [],
+        "attrs": [],
+        "isMulticolor": false,
+        "isMulticolor2": false,
+        "grid": 24,
+        "tags": [
+          "check"
+        ]
+      },
+      "attrs": [],
+      "properties": {
+        "order": 39,
+        "id": 39,
+        "name": "check",
+        "prevSize": 24,
+        "code": 59686
+      },
+      "setIdx": 0,
+      "setId": 1,
+      "iconIdx": 38
     }
   ],
   "height": 1024,
