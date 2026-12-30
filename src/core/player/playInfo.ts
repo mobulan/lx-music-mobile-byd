@@ -4,6 +4,7 @@ import playerState from '@/store/player/state'
 import { getListMusicSync } from '@/utils/listManage'
 import { setProgress } from '@/core/player/progress'
 import { LIST_IDS } from '@/config/constant'
+import { getCachedLyricSync, getCachedPicSync } from '@/core/music/preloadCache'
 
 
 export const setMusicInfo = (musicInfo: Partial<LX.Player.MusicInfo>) => {
@@ -91,28 +92,38 @@ export const resetPlayerMusicInfo = () => {
 
 const setPlayerMusicInfo = (musicInfo: LX.Music.MusicInfo | LX.Download.ListItem | null) => {
   if (musicInfo) {
+    // Inject preloaded cover & lyrics synchronously at t=0ms to eliminate gray placeholder & lyric blanking
+    const cachedPic = getCachedPicSync(musicInfo)
+    const cachedLyric = getCachedLyricSync(musicInfo.id)
+    const lrcFields = cachedLyric
+      ? {
+          lrc: cachedLyric.lyric,
+          tlrc: cachedLyric.tlyric,
+          rlrc: cachedLyric.rlyric,
+          lxlrc: cachedLyric.lxlyric,
+          rawlrc: cachedLyric.rawlrcInfo.lyric,
+        }
+      : {
+          lrc: null,
+          tlrc: null,
+          rlrc: null,
+          lxlrc: null,
+          rawlrc: null,
+        }
     setMusicInfo('progress' in musicInfo ? {
       id: musicInfo.id,
-      pic: musicInfo.metadata.musicInfo.meta.picUrl,
+      pic: cachedPic ?? musicInfo.metadata.musicInfo.meta.picUrl,
       name: musicInfo.metadata.musicInfo.name,
       singer: musicInfo.metadata.musicInfo.singer,
       album: musicInfo.metadata.musicInfo.meta.albumName ?? '',
-      lrc: null,
-      tlrc: null,
-      rlrc: null,
-      lxlrc: null,
-      rawlrc: null,
+      ...lrcFields,
     } : {
       id: musicInfo.id,
-      pic: musicInfo.meta.picUrl,
+      pic: cachedPic ?? musicInfo.meta.picUrl,
       name: musicInfo.name,
       singer: musicInfo.singer,
       album: musicInfo.meta.albumName ?? '',
-      lrc: null,
-      tlrc: null,
-      rlrc: null,
-      lxlrc: null,
-      rawlrc: null,
+      ...lrcFields,
     })
   } else resetPlayerMusicInfo()
 }

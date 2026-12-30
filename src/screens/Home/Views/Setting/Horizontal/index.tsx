@@ -15,6 +15,8 @@ const styles = createStyle({
   nav: {
     height: '100%',
     width: '22%',
+    minWidth: 118,
+    maxWidth: 210,
     borderRightWidth: BorderWidths.normal,
   },
   main: {

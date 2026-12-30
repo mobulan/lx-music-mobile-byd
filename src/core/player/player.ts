@@ -22,6 +22,7 @@ import {
 import { playQueueEngine, type QueueItem } from '@/plugins/playQueue'
 import { clearTrackSwitchGuard, emitSkipButtonPulse, markTrackSwitch } from '@/screens/PlayDetail/AppleMusic/trackTransition'
 import { getMusicUrl, getPicPath, getLyricInfo } from '@/core/music'
+import { getCachedLyricSync, getCachedPicSync, setCachedLyric, setCachedPic } from '@/core/music/preloadCache'
 import { requestMsg } from '@/utils/message'
 import { getRandom } from '@/utils/common'
 import { filterList } from './utils'
@@ -174,6 +175,7 @@ const handleRestorePlay = async(restorePlayInfo: LX.Player.SavedPlayInfo) => {
   void initTrackInfo(musicInfo, playerState.musicInfo)
 
   void getPicPath({ musicInfo, listId: playMusicInfo.listId }).then((url: string) => {
+    if (url) setCachedPic(musicInfo, url)
     if (
       musicInfo.id != playMusicInfo.musicInfo?.id ||
       playerState.musicInfo.pic == url ||
@@ -184,6 +186,7 @@ const handleRestorePlay = async(restorePlayInfo: LX.Player.SavedPlayInfo) => {
   })
 
   void getLyricInfo({ musicInfo }).then((lyricInfo) => {
+    if (lyricInfo?.lyric) setCachedLyric(musicInfo.id, lyricInfo)
     if (musicInfo.id != playMusicInfo.musicInfo?.id) return
     setMusicInfo({
       lrc: lyricInfo.lyric,
@@ -207,31 +210,55 @@ const debouncePlay = debounceBackgroundTimer((musicInfo: LX.Player.PlayMusic, se
   if (seq !== playSeq) return
   setMusicUrl(musicInfo, false, seq)
 
-  void getPicPath({ musicInfo, listId: playerState.playMusicInfo.listId }).then((url: string) => {
-    if (
-      musicInfo.id != playerState.playMusicInfo.musicInfo?.id ||
-      playerState.musicInfo.pic == url ||
-      playerState.loadErrorPicUrl == url) return
-    setMusicInfo({ pic: url })
+  const cachedPic = getCachedPicSync(musicInfo)
+  if (cachedPic) {
+    if (playerState.musicInfo.pic !== cachedPic) {
+      setMusicInfo({ pic: cachedPic })
+    }
     global.app_event.picUpdated()
-  })
-
-  void getLyricInfo({ musicInfo }).then((lyricInfo) => {
-    if (musicInfo.id != playerState.playMusicInfo.musicInfo?.id) return
-    setMusicInfo({
-      lrc: lyricInfo.lyric,
-      tlrc: lyricInfo.tlyric,
-      lxlrc: lyricInfo.lxlyric,
-      rlrc: lyricInfo.rlyric,
-      rawlrc: lyricInfo.rawlrcInfo.lyric,
+  } else {
+    void getPicPath({ musicInfo, listId: playerState.playMusicInfo.listId }).then((url: string) => {
+      if (url) setCachedPic(musicInfo, url)
+      if (
+        musicInfo.id != playerState.playMusicInfo.musicInfo?.id ||
+        playerState.musicInfo.pic == url ||
+        playerState.loadErrorPicUrl == url) return
+      setMusicInfo({ pic: url })
+      global.app_event.picUpdated()
     })
-    global.app_event.lyricUpdated()
-  }).catch((err) => {
-    console.log(err)
-    if (musicInfo.id != playerState.playMusicInfo.musicInfo?.id) return
-    setStatusText(global.i18n.t('lyric__load_error'))
-  })
-}, 200)
+  }
+
+  const cachedLyric = getCachedLyricSync(musicInfo.id)
+  if (cachedLyric?.lyric) {
+    if (playerState.musicInfo.lrc !== cachedLyric.lyric) {
+      setMusicInfo({
+        lrc: cachedLyric.lyric,
+        tlrc: cachedLyric.tlyric,
+        lxlrc: cachedLyric.lxlyric,
+        rlrc: cachedLyric.rlyric,
+        rawlrc: cachedLyric.rawlrcInfo.lyric,
+      })
+      global.app_event.lyricUpdated()
+    }
+  } else {
+    void getLyricInfo({ musicInfo }).then((lyricInfo) => {
+      if (lyricInfo?.lyric) setCachedLyric(musicInfo.id, lyricInfo)
+      if (musicInfo.id != playerState.playMusicInfo.musicInfo?.id) return
+      setMusicInfo({
+        lrc: lyricInfo.lyric,
+        tlrc: lyricInfo.tlyric,
+        lxlrc: lyricInfo.lxlyric,
+        rlrc: lyricInfo.rlyric,
+        rawlrc: lyricInfo.rawlrcInfo.lyric,
+      })
+      global.app_event.lyricUpdated()
+    }).catch((err) => {
+      console.log(err)
+      if (musicInfo.id != playerState.playMusicInfo.musicInfo?.id) return
+      setStatusText(global.i18n.t('lyric__load_error'))
+    })
+  }
+}, 75)
 
 // 处理音乐播放
 const handlePlay = async() => {
@@ -260,6 +287,11 @@ const handlePlay = async() => {
   const musicInfo = playMusicInfo.musicInfo
 
   if (!musicInfo) return
+
+  // If cover/lyrics are already hot in preloadCache, emit immediately at t=0ms for zero-flicker lyrics
+  if (getCachedLyricSync(musicInfo.id)?.lyric) {
+    global.app_event.lyricUpdated()
+  }
 
   const seq = ++playSeq
   await setStop()

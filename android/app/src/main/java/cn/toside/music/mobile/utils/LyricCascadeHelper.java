@@ -16,18 +16,23 @@ import java.util.ArrayList;
 import java.util.WeakHashMap;
 
 /**
- * Atomic UI-thread lyric scroll + Codex 700ms staggered cascading wave engine.
+ * Continuous zero-jump native UI-thread lyric scroll + Codex 700ms staggered cascading wave engine.
  *
- * Eliminates the 1-frame whole-panel vertical twitch caused by executing React Native
- * ScrollView.scrollTo (UIManager queue) and Animated.Value.setValue (NativeAnimated queue)
- * on separate VSync frames.
+ * Key invariant (zero 1-frame flicker or bottom-row culling):
+ * Instead of teleporting sv.scrollTo(targetY) at t=0 and compensating with translationY = +deltaY
+ * (which causes 1-frame Android ScrollView + RenderEffect culling/double-render artifacts),
+ * scrollY itself animates smoothly from S0 to S1 = S0 + D via the exact Codex 20-knot curve p(t),
+ * while each visible row applies ONLY the smooth relative stagger lag:
  *
- * Inside a single UIManager UIBlock on the Android main thread:
- * 1. Reads the exact live native sv.getScrollY() and targetRow.getTop().
- * 2. Compensates each visible row's translationY by (existingTy + deltaY) in the EXACT same
- *    frame as sv.scrollTo(0, targetY), yielding 0.000px visual discontinuity.
- * 3. Runs a single native 60fps ValueAnimator evaluating the exact 20-knot Codex LYRIC_STEP_CURVE
- *    with +48ms per-slot stagger down to translationY = 0.
+ *   scrollY(t) = S0 + D * p(t)
+ *   ty_i(t)    = existingTy_i * (1 - p_i(t)) + D * (p(t) - p_i(t))
+ *
+ * Proof of exact screen trajectory:
+ *   screenY_i(t) = top_i - scrollY(t) + ty_i(t)
+ *                = top_i - S0 - D * p_i(t) + existingTy_i * (1 - p_i(t))
+ *
+ * At t = 0: scrollY(0) = S0 (0px jump!), ty_i(0) = existingTy_i (0px jump!).
+ * At t = end: scrollY = S1, ty_i = 0.
  */
 public final class LyricCascadeHelper {
   private static final float DURATION_MS = 700f;
@@ -50,12 +55,12 @@ public final class LyricCascadeHelper {
 
   private static final class RowTrack {
     final View view;
-    final float startTy;
+    final float existingTy;
     final float delayMs;
 
-    RowTrack(View view, float startTy, float delayMs) {
+    RowTrack(View view, float existingTy, float delayMs) {
       this.view = view;
-      this.startTy = startTy;
+      this.existingTy = existingTy;
       this.delayMs = delayMs;
     }
   }
@@ -114,8 +119,8 @@ public final class LyricCascadeHelper {
         View boxRaw = nativeViewHierarchyManager.resolveView(linesBoxTag);
         if (!(svRaw instanceof ScrollView) || !(boxRaw instanceof ViewGroup)) return;
 
-        ScrollView sv = (ScrollView) svRaw;
-        ViewGroup linesBox = (ViewGroup) boxRaw;
+        final ScrollView sv = (ScrollView) svRaw;
+        final ViewGroup linesBox = (ViewGroup) boxRaw;
         if (!sv.isAttachedToWindow() || !linesBox.isAttachedToWindow()) return;
 
         int childCount = linesBox.getChildCount();
@@ -137,10 +142,10 @@ public final class LyricCascadeHelper {
         int exactRowTop = boxTop + targetRow.getTop();
         int maxScrollY = Math.max(0, content.getHeight() - viewportH);
         float clampedRatio = Float.isFinite(anchorRatio) ? Math.max(0f, Math.min(0.6f, anchorRatio)) : 0.22f;
-        int targetYPx = Math.max(0, Math.min(maxScrollY, exactRowTop - Math.round(viewportH * clampedRatio)));
+        final int targetYPx = Math.max(0, Math.min(maxScrollY, exactRowTop - Math.round(viewportH * clampedRatio)));
 
-        int currentScrollY = sv.getScrollY();
-        float deltaYPx = targetYPx - currentScrollY;
+        final int startScrollY = sv.getScrollY();
+        final float deltaYPx = targetYPx - startScrollY;
 
         stopAnimatorFor(linesBox);
 
@@ -151,22 +156,21 @@ public final class LyricCascadeHelper {
               child.setTranslationY(0f);
             }
           }
-          if (targetYPx != currentScrollY) {
+          if (targetYPx != startScrollY) {
             sv.scrollTo(0, targetYPx);
           }
           return;
         }
 
-        // Clamp visual wave amplitude on huge distant seeks so rows glide cleanly across ~1 viewport
-        float maxVisualAmp = viewportH * 0.88f;
-        float visualDelta = Math.max(-maxVisualAmp, Math.min(maxVisualAmp, deltaYPx));
+        // Clamp stagger lag amplitude on huge distant seeks so rows never stretch wildly across screens
+        final float maxLagDelta = viewportH * 0.65f;
+        final float lagDelta = Math.max(-maxLagDelta, Math.min(maxLagDelta, deltaYPx));
         boolean movingForward = deltaYPx >= 0f;
 
         final ArrayList<RowTrack> tracks = new ArrayList<>();
         float maxDelayMs = 0f;
 
-        // Atomic same-frame compensation: every visible row holds its exact screen pixel position
-        // when sv.scrollTo(0, targetYPx) commits right below.
+        // Track visible/near-viewport rows without jumping their translationY at t=0
         for (int i = 0; i < childCount; i++) {
           View child = linesBox.getChildAt(i);
           if (child == null) continue;
@@ -179,26 +183,14 @@ public final class LyricCascadeHelper {
             continue;
           }
 
-          float startTy = existingTy + visualDelta;
-          if (Math.abs(startTy) < 0.5f) {
-            if (existingTy != 0f) child.setTranslationY(0f);
-            continue;
-          }
-
           int slot = movingForward
               ? Math.min(MAX_STAGGER_SLOTS, Math.max(0, rel + 1))
               : Math.min(MAX_STAGGER_SLOTS, Math.max(0, -rel + 1));
           float delayMs = slot * STAGGER_STEP_MS;
           if (delayMs > maxDelayMs) maxDelayMs = delayMs;
 
-          child.setTranslationY(startTy);
-          tracks.add(new RowTrack(child, startTy, delayMs));
+          tracks.add(new RowTrack(child, existingTy, delayMs));
         }
-
-        // Commit native ScrollView offset in the EXACT SAME UI-thread frame (0.000px jitter!)
-        sv.scrollTo(0, targetYPx);
-
-        if (tracks.isEmpty()) return;
 
         final float totalMs = DURATION_MS + maxDelayMs;
         final ValueAnimator animator = ValueAnimator.ofFloat(0f, totalMs);
@@ -208,16 +200,23 @@ public final class LyricCascadeHelper {
         final boolean[] cancelled = new boolean[] { false };
 
         animator.addUpdateListener(anim -> {
-          if (!linesBox.isAttachedToWindow()) {
+          if (!sv.isAttachedToWindow() || !linesBox.isAttachedToWindow()) {
             anim.cancel();
             return;
           }
           float elapsedMs = (Float) anim.getAnimatedValue();
+          float pScroll = evalLyricStepCurve(elapsedMs);
+          int curScrollY = startScrollY + Math.round(deltaYPx * pScroll);
+          if (sv.getScrollY() != curScrollY) {
+            sv.scrollTo(0, curScrollY);
+          }
+
           int n = tracks.size();
           for (int i = 0; i < n; i++) {
             RowTrack tr = tracks.get(i);
-            float p = evalLyricStepCurve(elapsedMs - tr.delayMs);
-            tr.view.setTranslationY(tr.startTy * (1f - p));
+            float pRow = evalLyricStepCurve(elapsedMs - tr.delayMs);
+            float ty = tr.existingTy * (1f - pRow) + lagDelta * (pScroll - pRow);
+            tr.view.setTranslationY(ty);
           }
         });
 
@@ -236,6 +235,9 @@ public final class LyricCascadeHelper {
               activeAnimators.remove(linesBox);
             }
             if (!cancelled[0]) {
+              if (sv.isAttachedToWindow() && sv.getScrollY() != targetYPx) {
+                sv.scrollTo(0, targetYPx);
+              }
               int n = tracks.size();
               for (int i = 0; i < n; i++) {
                 tracks.get(i).view.setTranslationY(0f);
@@ -286,7 +288,6 @@ public final class LyricCascadeHelper {
 
         if (residual.isEmpty()) return;
 
-        // Smooth 110ms settle so grabbing lyrics mid-wave never snaps under the finger
         final ValueAnimator settle = ValueAnimator.ofFloat(0f, 1f);
         settle.setDuration(SETTLE_CANCEL_MS);
         settle.setInterpolator(new DecelerateInterpolator(2.0f));
@@ -301,7 +302,7 @@ public final class LyricCascadeHelper {
           int n = residual.size();
           for (int i = 0; i < n; i++) {
             RowTrack tr = residual.get(i);
-            tr.view.setTranslationY(tr.startTy * (1f - p));
+            tr.view.setTranslationY(tr.existingTy * (1f - p));
           }
         });
         settle.addListener(new AnimatorListenerAdapter() {

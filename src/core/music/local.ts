@@ -14,6 +14,14 @@ import {
 } from './utils'
 import { getLocalFilePath } from '@/utils/music'
 import { readLyric, readPic } from '@/utils/localMediaMetadata'
+import {
+  getCachedLocalFilePic,
+  getCachedLyricSync,
+  hasCachedLocalFilePic,
+  setCachedLocalFilePic,
+  setCachedLyric,
+  setCachedPic,
+} from './preloadCache'
 import { stat } from '@/utils/fs'
 
 const getOtherSourceByLocal = async<T>(musicInfo: LX.Music.MusicInfoLocal, handler: (infos: LX.Music.MusicInfoOnline[]) => Promise<T>) => {
@@ -107,10 +115,18 @@ export const getPicUrl = async({ musicInfo, listId, isRefresh, skipFilePic, onTo
   onToggleSource?: (musicInfo?: LX.Music.MusicInfoOnline) => void
 }): Promise<string> => {
   if (!isRefresh && !skipFilePic) {
-    let pic = await readPic(musicInfo.meta.filePath).catch(() => null)
-    if (pic) {
-      if (pic.startsWith('/')) pic = `file://${pic}`
-      return pic
+    const filePath = musicInfo.meta.filePath
+    if (filePath && hasCachedLocalFilePic(filePath)) {
+      const cached = getCachedLocalFilePic(filePath)
+      if (cached) return cached
+    } else if (filePath) {
+      let pic = await readPic(filePath).catch(() => null)
+      if (pic) {
+        if (pic.startsWith('/')) pic = `file://${pic}`
+        setCachedPic(musicInfo, pic)
+        return pic
+      }
+      setCachedLocalFilePic(filePath, '')
     }
 
     if (musicInfo.meta.picUrl) return musicInfo.meta.picUrl
@@ -195,18 +211,23 @@ export const getLyricInfo = async({ musicInfo, isRefresh, skipFileLyric, onToggl
   onToggleSource?: (musicInfo?: LX.Music.MusicInfoOnline) => void
 }): Promise<LX.Player.LyricInfo> => {
   if (!isRefresh && !skipFileLyric) {
-    // const lyricInfo = await getCachedLyricInfo(musicInfo)
-    // if (lyricInfo?.rawlrcInfo.lyric && lyricInfo.lyric != lyricInfo.rawlrcInfo.lyric) {
-    //   // 存在已编辑歌词
-    //   return buildLyricInfo(lyricInfo)
-    // }
+    const memCached = getCachedLyricSync(musicInfo.id)
+    if (memCached?.lyric) return memCached
 
     // 尝试读取文件内歌词
     const rawlrcInfo = await getMusicFileLyric(musicInfo.meta.filePath)
-    if (rawlrcInfo) return buildLyricInfo(rawlrcInfo)
+    if (rawlrcInfo) {
+      const built = await buildLyricInfo(rawlrcInfo)
+      setCachedLyric(musicInfo.id, built)
+      return built
+    }
 
     const lyricInfo = await getCachedLyricInfo(musicInfo)
-    if (lyricInfo?.lyric) return buildLyricInfo(lyricInfo)
+    if (lyricInfo?.lyric) {
+      const built = await buildLyricInfo(lyricInfo)
+      setCachedLyric(musicInfo.id, built)
+      return built
+    }
   }
 
   try {

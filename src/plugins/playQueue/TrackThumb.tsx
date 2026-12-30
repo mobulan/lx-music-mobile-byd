@@ -3,6 +3,12 @@ import { Image as RNImage, StyleSheet, View } from 'react-native'
 import Image from '@/components/common/Image'
 import Text from '@/components/common/Text'
 import { readPic } from '@/utils/localMediaMetadata'
+import {
+  getCachedLocalFilePic,
+  hasCachedLocalFilePic,
+  normalizeArtworkUri,
+  setCachedLocalFilePic,
+} from '@/core/music/preloadCache'
 
 const TILE_PALETTES = [
   ['#3B5B8A', '#E6EEF8'],
@@ -29,34 +35,18 @@ const getMonogram = (name: string): string => {
   return trimmed.slice(0, 1).toUpperCase()
 }
 
-// LRU cache + LIFO concurrency-2 extractor for local embedded album covers
-const MAX_LOCAL_PIC_CACHE = 600
-const localPicCache = new Map<string, string>() // filePath -> 'file://...' or '' (no artwork)
+// LIFO concurrency-2 extractor sharing unified local artwork cache with preloadCache
 const pendingListeners = new Map<string, Set<(uri: string) => void>>()
 const lifoQueue: string[] = []
 let activeWorkers = 0
 let firstReadPromise: Promise<void> | null = null
 
-const cacheSet = (key: string, val: string) => {
-  if (localPicCache.has(key)) localPicCache.delete(key)
-  localPicCache.set(key, val)
-  if (localPicCache.size > MAX_LOCAL_PIC_CACHE) {
-    const oldest = localPicCache.keys().next().value
-    if (oldest !== undefined) localPicCache.delete(oldest)
-  }
-}
-
-const normalizeUri = (raw: string | null | undefined): string => {
-  if (!raw) return ''
-  return raw.startsWith('/') ? `file://${raw}` : raw
-}
-
 const drainLocalPicQueue = () => {
   while (activeWorkers < 2 && lifoQueue.length > 0) {
     // LIFO: resolve currently visible rows first when scrolling fast
     const filePath = lifoQueue.pop()!
-    if (localPicCache.has(filePath)) {
-      const cached = localPicCache.get(filePath) ?? ''
+    if (hasCachedLocalFilePic(filePath)) {
+      const cached = getCachedLocalFilePic(filePath) ?? ''
       const listeners = pendingListeners.get(filePath)
       pendingListeners.delete(filePath)
       listeners?.forEach(cb => { cb(cached) })
@@ -73,8 +63,8 @@ const drainLocalPicQueue = () => {
           firstReadPromise = p.then(() => {}).catch(() => {})
         }
         const raw = await p
-        const uri = normalizeUri(raw)
-        cacheSet(filePath, uri)
+        const uri = normalizeArtworkUri(raw)
+        setCachedLocalFilePic(filePath, uri)
         const listeners = pendingListeners.get(filePath)
         pendingListeners.delete(filePath)
         listeners?.forEach(cb => { cb(uri) })
@@ -88,8 +78,8 @@ const drainLocalPicQueue = () => {
 }
 
 const requestLocalPic = (filePath: string, onResolved: (uri: string) => void): (() => void) => {
-  if (localPicCache.has(filePath)) {
-    onResolved(localPicCache.get(filePath) ?? '')
+  if (hasCachedLocalFilePic(filePath)) {
+    onResolved(getCachedLocalFilePic(filePath) ?? '')
     return () => {}
   }
   let set = pendingListeners.get(filePath)
@@ -134,7 +124,7 @@ export default memo(({
 }) => {
   const [bg, fg] = useMemo(() => pickTileColors(name || 'lx'), [name])
   const [localUri, setLocalUri] = useState<string>(() => (
-    !picUrl && filePath && localPicCache.has(filePath) ? (localPicCache.get(filePath) ?? '') : ''
+    !picUrl && filePath && hasCachedLocalFilePic(filePath) ? (getCachedLocalFilePic(filePath) ?? '') : ''
   ))
   const [imgError, setImgError] = useState(false)
 
@@ -144,8 +134,8 @@ export default memo(({
       setLocalUri('')
       return
     }
-    if (localPicCache.has(filePath)) {
-      setLocalUri(localPicCache.get(filePath) ?? '')
+    if (hasCachedLocalFilePic(filePath)) {
+      setLocalUri(getCachedLocalFilePic(filePath) ?? '')
       return
     }
     setLocalUri('')

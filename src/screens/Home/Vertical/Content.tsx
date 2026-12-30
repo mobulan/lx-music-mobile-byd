@@ -6,9 +6,9 @@ import Main from './Main'
 import { useSettingValue } from '@/store/setting/hook'
 import { COMPONENT_IDS } from '@/config/constant'
 import DrawerLayoutFixed, { type DrawerLayoutFixedType } from '@/components/common/DrawerLayoutFixed'
-import { scaleSizeW } from '@/utils/pixelRatio'
 
-const MAX_WIDTH = scaleSizeW(300)
+// Cap drawer width independently of userFontSize so maximum font setting never makes the drawer cover 80% of split-screen
+const MAX_WIDTH = 256
 
 const Content = () => {
   const drawer = useRef<DrawerLayoutFixedType>(null)
@@ -36,7 +36,7 @@ const Content = () => {
   return (
     <DrawerLayoutFixed
       ref={drawer}
-      widthPercentage={0.7}
+      widthPercentage={0.62}
       widthPercentageMax={MAX_WIDTH}
       visibleNavNames={[COMPONENT_IDS.home]}
       // drawerWidth={width}

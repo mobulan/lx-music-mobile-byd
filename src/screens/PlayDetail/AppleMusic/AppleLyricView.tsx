@@ -167,7 +167,29 @@ const AppleLyricLine = memo(({
     return dist === 1 ? 0.46 : (dist === 2 ? 0.36 : 0.28)
   }, [isActive, isBrowsing, isPast, dist])
 
-  const unsungColor = isDark ? 'rgba(255,255,255,0.38)' : 'rgba(21,24,31,0.34)'
+  const rowOpacity = useRef(new Animated.Value(targetOpacity)).current
+  const prevTargetOpacityRef = useRef(targetOpacity)
+
+  useEffect(() => {
+    if (prevTargetOpacityRef.current === targetOpacity) return
+    prevTargetOpacityRef.current = targetOpacity
+    rowOpacity.stopAnimation()
+    // Snap immediately to 1.0 when activating (AppleLyricText sweeps smoothly from unsung 0.42 -> 1.0)
+    // and smoothly ease outgoing/distance opacity transitions over 240ms to eliminate harsh brightness pops.
+    if (isActive) {
+      rowOpacity.setValue(1)
+    } else {
+      Animated.timing(rowOpacity, {
+        toValue: targetOpacity,
+        duration: 240,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: true,
+      }).start()
+    }
+    return () => { rowOpacity.stopAnimation() }
+  }, [targetOpacity, isActive, rowOpacity])
+
+  const unsungColor = isDark ? 'rgba(255,255,255,0.42)' : 'rgba(21,24,31,0.36)'
   const glowColor = isDark ? 'rgba(255,255,255,0.30)' : 'rgba(0,0,0,0)'
 
   const handlePressIn = useCallback(() => {
@@ -225,43 +247,45 @@ const AppleLyricLine = memo(({
               { backgroundColor: pressBg, opacity: pressBgOpacity },
             ]}
           />
-          <BlurBox blurRadius={blurRadius} style={{ opacity: targetOpacity }}>
-            <AppleLyricText
-              text={line.text}
-              fontSizeDp={scaledFontDp}
-              fallbackTextSize={fontSize}
-              lineHeightDp={mainLineHeight}
-              fontBold
-              textAlign={align}
-              liftDp={2.0}
-              activeColor={inkColor}
-              // Non-active rows draw at full inkColor so parent BlurBox targetOpacity is the single opacity source (zero double-dim)
-              inactiveColor={isActive ? unsungColor : inkColor}
-              glowColor={glowColor}
-              isActive={isActive}
-              isPlaying={isActive && isPlaying}
-              lineDurationMs={lineDurationMs}
-              playbackRate={playbackRate}
-              progressSync={progressSync}
-            />
-            {line.extendedLyrics.map((ext, idx) => (
-              <Text
-                key={idx}
-                size={subSize}
-                color={isActive ? inkColor : subColor}
-                style={{
-                  marginTop: 3,
-                  fontWeight: isActive ? '600' : '500',
-                  lineHeight: subLineHeight,
-                  textAlign: align,
-                  opacity: isActive ? 0.86 : 0.82,
-                }}
-                textBreakStrategy="simple"
-              >
-                {ext}
-              </Text>
-            ))}
-          </BlurBox>
+          <Animated.View style={{ opacity: rowOpacity }}>
+            <BlurBox blurRadius={blurRadius}>
+              <AppleLyricText
+                text={line.text}
+                fontSizeDp={scaledFontDp}
+                fallbackTextSize={fontSize}
+                lineHeightDp={mainLineHeight}
+                fontBold
+                textAlign={align}
+                liftDp={2.0}
+                activeColor={inkColor}
+                // Non-active rows draw at full inkColor so parent Animated rowOpacity is the single opacity source (zero double-dim)
+                inactiveColor={isActive ? unsungColor : inkColor}
+                glowColor={glowColor}
+                isActive={isActive}
+                isPlaying={isActive && isPlaying}
+                lineDurationMs={lineDurationMs}
+                playbackRate={playbackRate}
+                progressSync={progressSync}
+              />
+              {line.extendedLyrics.map((ext, idx) => (
+                <Text
+                  key={idx}
+                  size={subSize}
+                  color={isActive ? inkColor : subColor}
+                  style={{
+                    marginTop: 3,
+                    fontWeight: isActive ? '600' : '500',
+                    lineHeight: subLineHeight,
+                    textAlign: align,
+                    opacity: isActive ? 0.86 : 0.82,
+                  }}
+                  textBreakStrategy="simple"
+                >
+                  {ext}
+                </Text>
+              ))}
+            </BlurBox>
+          </Animated.View>
         </Animated.View>
       </Pressable>
     </View>
