@@ -5,11 +5,15 @@ export type Line = Lines[number]
 type PlayHook = (line: number, text: string) => void
 type SetLyricHook = (lines: Lines) => void
 
+/** Global lyric lead offset (ms) to compensate car DSP/audio-output latency and match vocal anticipation */
+export const LYRIC_GLOBAL_OFFSET_MS = 500
+
 const lrcTools = {
   isInited: false,
   lrc: null as Lyric | null,
   currentLineData: { line: 0, text: '' },
   currentLines: [] as Lines,
+  currentTagOffset: 0,
   playHooks: [] as PlayHook[],
   setLyricHooks: [] as SetLyricHook[],
   isPlay: false,
@@ -24,7 +28,7 @@ const lrcTools = {
     this.lrc = new Lyric({
       onPlay: this.onPlay.bind(this),
       onSetLyric: this.onSetLyric.bind(this),
-      offset: 100, // offset time(ms), default is 150 ms
+      globalOffset: LYRIC_GLOBAL_OFFSET_MS,
     })
   },
   onPlay(line: number, text: string) {
@@ -33,7 +37,8 @@ const lrcTools = {
     this.currentLineData.text = text
     for (const hook of this.playHooks) hook(line, text)
   },
-  onSetLyric(lines: Lines) {
+  onSetLyric(lines: Lines, offset = 0) {
+    this.currentTagOffset = Number.isFinite(offset) ? offset : 0
     this.currentLines = lines
     this.currentLineData.line = 0
     this.currentLineData.text = ''
@@ -97,6 +102,13 @@ export const pause = () => {
   lrcTools.isPlay = false
   lrcTools.lrc!.pause()
 }
+export const seekPaused = (time: number) => {
+  if (lrcTools.isPlay || !lrcTools.lrc) return
+  lrcTools.lrc.play(time)
+  lrcTools.lrc.pause()
+}
+
+export const getEffectiveLyricOffsetMs = () => LYRIC_GLOBAL_OFFSET_MS + lrcTools.currentTagOffset
 
 export const getAdjacentLyricLines = () => {
   const lines = lrcTools.currentLines

@@ -28,7 +28,7 @@ public class LyricPlayer {
   float playbackRate = 1;
   int curLineNum = 0;
   int maxLine = 0;
-  int offset = 150;
+  int offset = 500;
   int performanceTime = 0;
   int startPlayTime = 0;
   // int delay = 0;
@@ -87,8 +87,14 @@ public class LyricPlayer {
     return (int)(System.nanoTime() / 1000000);
   }
 
-  private int getCurrentTime() {
+  private int getRawCurrentTime() {
     return (int)((getNow() - this.performanceTime) * this.playbackRate) + startPlayTime;
+  }
+
+  private int getCurrentTime() {
+    Object tagOffset = tags.get("offset");
+    int tagOffsetMs = tagOffset instanceof Integer ? (Integer) tagOffset : 0;
+    return getRawCurrentTime() + tagOffsetMs + offset;
   }
 
   private void initTag() {
@@ -274,9 +280,7 @@ public class LyricPlayer {
     pause();
     isPlay = true;
 
-    Object tagOffset = tags.get("offset");
-    if (tagOffset == null) tagOffset = 0;
-    performanceTime = getNow() - (int) tagOffset - offset;
+    performanceTime = getNow();
     startPlayTime = curTime;
 
     curLineNum = findCurLineNum(getCurrentTime()) - 1;
@@ -356,10 +360,11 @@ public class LyricPlayer {
   }
 
   public void setPlaybackRate(float playbackRate) {
+    int currentRawTime = this.getRawCurrentTime();
     this.playbackRate = playbackRate;
     if (this.lines.size() == 0) return;
     if (!this.isPlay) return;
-    this.play(this.getCurrentTime());
+    this.play(currentRawTime);
   }
 
   public void onPlay(int lineNum) {}

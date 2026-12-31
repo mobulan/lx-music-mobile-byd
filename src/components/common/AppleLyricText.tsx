@@ -61,7 +61,7 @@ export const AppleLyricText = memo(({
   lineHeightDp,
   fontBold = true,
   textAlign = 'left',
-  liftDp = 2.0,
+  liftDp = 2.6,
   activeColor,
   inactiveColor,
   glowColor,

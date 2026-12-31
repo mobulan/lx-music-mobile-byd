@@ -1,6 +1,6 @@
 import { type Line } from '@/plugins/lyric'
 
-export const WORD_SWEEP_TAIL_MS = 240
+export const WORD_SWEEP_TAIL_MS = 320
 
 export interface LineWordTiming {
   /** Compact native payload: "charStart,charEnd,offsetMs,durMs;..." */

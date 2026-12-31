@@ -14,7 +14,7 @@ import {
   StyleSheet,
   View,
 } from 'react-native'
-import { type Line, useLrcPlay, useLrcSet } from '@/plugins/lyric'
+import { getEffectiveLyricOffsetMs, type Line, useLrcPlay, useLrcSet } from '@/plugins/lyric'
 import { getPosition } from '@/plugins/player'
 import { useSettingValue } from '@/store/setting/hook'
 import { usePlayerMusicInfo, useProgress } from '@/store/player/hook'
@@ -104,7 +104,7 @@ const IntroDots = memo(({ color }: { color: string }) => {
 
 const IntroDotsSlot = memo(({ firstLineTime, color }: { firstLineTime: number, color: string }) => {
   const { nowPlayTime } = useProgress()
-  const show = firstLineTime > 1200 && nowPlayTime * 1000 < firstLineTime - 1200
+  const show = firstLineTime > 1200 && (nowPlayTime * 1000 + getEffectiveLyricOffsetMs()) < firstLineTime - 1200
   if (!show) return null
   return <IntroDots color={color} />
 })
@@ -272,7 +272,7 @@ const AppleLyricLine = memo(({
                 lineHeightDp={mainLineHeight}
                 fontBold
                 textAlign={align}
-                liftDp={2.0}
+                liftDp={2.6}
                 activeColor={inkColor}
                 // Non-active rows draw at full inkColor so parent Animated rowOpacity is the single opacity source (zero double-dim)
                 inactiveColor={isActive ? unsungColor : inkColor}
@@ -367,7 +367,8 @@ export default memo(({
       setIntroGated(false)
       return
     }
-    const nowMs = playerState.progress.nowPlayTime * 1000
+    const offsetMs = getEffectiveLyricOffsetMs()
+    const nowMs = playerState.progress.nowPlayTime * 1000 + offsetMs
     const remainMs = firstLineTime - nowMs
     if (remainMs <= 350) {
       setIntroGated(false)
@@ -375,12 +376,37 @@ export default memo(({
     }
     setIntroGated(true)
     if (!settledIsPlay) return
+    let cancelled = false
     const rate = playbackRate > 0.1 ? playbackRate : 1
-    const delayMs = Math.max(30, Math.round((remainMs - 60) / rate))
-    const timer = setTimeout(() => {
-      setIntroGated(false)
-    }, delayMs)
-    return () => { clearTimeout(timer) }
+    let timer: ReturnType<typeof setTimeout> | null = setTimeout(() => {
+      if (!cancelled) setIntroGated(false)
+    }, Math.max(30, Math.round((remainMs - 60) / rate)))
+
+    // Refine intro un-gate timer once against exact native ExoPlayer position
+    // to eliminate up to ~1s polling quantization from playerState.progress.nowPlayTime.
+    const expectedId = playerState.musicInfo.id
+    void getPosition().then((posSec) => {
+      if (cancelled) return
+      const loadedTrackId = global.lx.playerTrackId ?? ''
+      if (expectedId && !loadedTrackId.startsWith(`${expectedId}__//`)) return
+      const exactRemainMs = firstLineTime - (posSec * 1000 + getEffectiveLyricOffsetMs())
+      if (timer) {
+        clearTimeout(timer)
+        timer = null
+      }
+      if (exactRemainMs <= 120) {
+        setIntroGated(false)
+        return
+      }
+      timer = setTimeout(() => {
+        if (!cancelled) setIntroGated(false)
+      }, Math.max(16, Math.round((exactRemainMs - 40) / rate)))
+    }).catch(() => {})
+
+    return () => {
+      cancelled = true
+      if (timer) clearTimeout(timer)
+    }
   }, [rawActiveLine, firstLineTime, settledIsPlay, playbackRate, lyricLines, introSeekRev])
 
   const activeLine = (rawActiveLine === 0 && introGated) ? -1 : rawActiveLine
@@ -441,7 +467,8 @@ export default memo(({
     const curLine = lines[idx]
     const timings = wordTimingsMapRef.current
     const durMs = getLineDurationMs(lines, timings, idx)
-    const nowMs = currentTimeMs ?? (playerState.progress.nowPlayTime * 1000)
+    const offsetMs = getEffectiveLyricOffsetMs()
+    const nowMs = currentTimeMs ?? (playerState.progress.nowPlayTime * 1000 + offsetMs)
     const deltaMs = nowMs - curLine.time
     // Sequential line transitions triggered by lrc-file-parser's rAF clock start crisply at 0
     // (avoiding 1s nowPlayTime polling quantization jitter).
@@ -453,9 +480,12 @@ export default memo(({
 
     // When opening lyrics mid-line with beat-exact word timings, refine to exact native audio position
     if (currentTimeMs == null && !isSequentialAdvance && timings[idx]) {
+      const expectedId = playerState.musicInfo.id
       void getPosition().then((posSec) => {
         if (activeLineRef.current !== idx || lyricLinesRef.current !== lines) return
-        const exactDelta = posSec * 1000 - curLine.time
+        const loadedTrackId = global.lx.playerTrackId ?? ''
+        if (expectedId && !loadedTrackId.startsWith(`${expectedId}__//`)) return
+        const exactDelta = posSec * 1000 + getEffectiveLyricOffsetMs() - curLine.time
         if (exactDelta < -250) return
         const exactProg = Math.max(0, Math.min(0.98, exactDelta / durMs))
         syncSeqRef.current += 1
@@ -469,12 +499,12 @@ export default memo(({
     const handleExternalSeek = (timeSec: number) => {
       const lines = lyricLinesRef.current
       if (!lines.length) return
-      const timeMs = timeSec * 1000
+      const timeMs = timeSec * 1000 + getEffectiveLyricOffsetMs()
       recentSeekRef.current = { timeMs, at: Date.now() }
       setIntroSeekRev(v => v + 1)
       let targetIdx = -1
       for (let i = lines.length - 1; i >= 0; i--) {
-        if (timeMs >= lines[i].time - 30) {
+        if (timeMs >= lines[i].time - 5) {
           targetIdx = i
           break
         }
@@ -676,11 +706,21 @@ export default memo(({
       clearTimeout(resumeTimerRef.current)
       resumeTimerRef.current = null
     }
-    recentSeekRef.current = { timeMs: timeSec * 1000, at: Date.now() }
-    syncActiveSweep(idx, timeSec * 1000, false)
-    global.app_event.setProgress(timeSec)
+    const offsetMs = getEffectiveLyricOffsetMs()
+    const lines = lyricLinesRef.current
+    const nextLine = lines[idx + 1]
+    const gapMs = nextLine ? Math.max(0, nextLine.time - timeSec * 1000) : 1000
+    // Add bounded positive epsilon so ExoPlayer MP3/AAC frame-aligned seeks (~5-26ms early)
+    // never land below lines[idx].time and bounce back to idx - 1.
+    const seekEpsSec = Math.min(0.03, (gapMs * 0.4) / 1000)
+    const maxSec = playerState.progress.maxPlayTime
+    const rawAudioSeekSec = Math.max(0, timeSec - offsetMs / 1000 + seekEpsSec)
+    const audioSeekSec = maxSec > 0 ? Math.min(rawAudioSeekSec, Math.max(0, maxSec - 0.1)) : rawAudioSeekSec
+    const targetLyricMs = audioSeekSec * 1000 + offsetMs
+    recentSeekRef.current = { timeMs: targetLyricMs, at: Date.now() }
+    global.app_event.setProgress(audioSeekSec)
     scrollToLine(idx, true, true)
-  }, [scrollToLine, syncActiveSweep])
+  }, [scrollToLine])
 
   const handleScrollToIndexFailed: NonNullable<FlatListType['onScrollToIndexFailed']> = useCallback((info) => {
     const fallbackOffset = Math.max(0, topSpacerHeight + info.averageItemLength * info.index - viewportHeightRef.current * 0.25)

@@ -30,7 +30,7 @@ public class AppleLyricTextViewManager
     private float lineHeightDp = 0f;
     private boolean fontBold = true;
     private String textAlign = "left";
-    private float liftDp = 2.0f;
+    private float liftDp = 2.6f;
 
     public LyricShadowNode() {
       setMeasureFunction(this);
@@ -86,9 +86,9 @@ public class AppleLyricTextViewManager
       }
     }
 
-    @ReactProp(name = "liftDp", defaultFloat = 2.0f)
+    @ReactProp(name = "liftDp", defaultFloat = 2.6f)
     public void setLiftDp(float value) {
-      float safe = Float.isFinite(value) ? Math.max(0f, Math.min(8f, value)) : 2.0f;
+      float safe = Float.isFinite(value) ? Math.max(0f, Math.min(8f, value)) : 2.6f;
       if (Math.abs(liftDp - safe) > 0.05f) {
         liftDp = safe;
         markUpdated();
@@ -106,7 +106,7 @@ public class AppleLyricTextViewManager
       ThemedReactContext ctx = getThemedContext();
       float density = ctx != null ? ctx.getResources().getDisplayMetrics().density : 1.5f;
 
-      TextPaint paint = new TextPaint(Paint.ANTI_ALIAS_FLAG | Paint.SUBPIXEL_TEXT_FLAG);
+      TextPaint paint = new TextPaint(Paint.ANTI_ALIAS_FLAG | Paint.SUBPIXEL_TEXT_FLAG | Paint.LINEAR_TEXT_FLAG);
       AppleLyricTextView.configureBasePaint(paint, density, fontSizeDp, fontBold);
 
       int availWidthPx;
@@ -202,7 +202,7 @@ public class AppleLyricTextViewManager
     view.setTextAlignValue(align);
   }
 
-  @ReactProp(name = "liftDp", defaultFloat = 2.0f)
+  @ReactProp(name = "liftDp", defaultFloat = 2.6f)
   public void setLiftDp(@NonNull AppleLyricTextView view, float liftDp) {
     view.setLiftDp(liftDp);
   }

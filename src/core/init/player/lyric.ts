@@ -1,4 +1,4 @@
-import { init as initLyricPlayer, toggleTranslation, toggleRoma, play, pause, stop, setLyric, setPlaybackRate } from '@/core/lyric'
+import { init as initLyricPlayer, toggleTranslation, toggleRoma, play, pause, seekPaused, stop, setLyric, setPlaybackRate } from '@/core/lyric'
 import { updateSetting } from '@/core/common'
 import { onDesktopLyricPositionChange, showDesktopLyric, onLyricLinePlay, showRemoteLyric } from '@/core/desktopLyric'
 import playerState from '@/store/player/state'
@@ -90,10 +90,17 @@ export default async(setting: LX.AppSetting) => {
     }
   })
 
+  const handleSetProgress = (time: number) => {
+    if (!playerState.isPlay && Number.isFinite(time) && time >= 0) {
+      seekPaused(time * 1000)
+    }
+  }
+
   global.app_event.on('play', play)
   global.app_event.on('pause', pause)
   global.app_event.on('stop', stop)
   global.app_event.on('error', pause)
   global.app_event.on('musicToggled', stop)
   global.app_event.on('lyricUpdated', setLyric)
+  global.app_event.on('setProgress', handleSetProgress)
 }

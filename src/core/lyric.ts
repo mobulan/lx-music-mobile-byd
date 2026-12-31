@@ -2,6 +2,7 @@ import {
   play as lrcPlay,
   setLyric as lrcSetLyric,
   pause as lrcPause,
+  seekPaused as lrcSeekPaused,
   setPlaybackRate as lrcSetPlaybackRate,
   toggleTranslation as lrcToggleTranslation,
   toggleRoma as lrcToggleRoma,
@@ -57,6 +58,10 @@ export const handlePlay = (time: number) => {
 export const pause = () => {
   lrcPause()
   void pauseDesktopLyric()
+}
+
+export const seekPaused = (time: number) => {
+  lrcSeekPaused(time)
 }
 
 /**
