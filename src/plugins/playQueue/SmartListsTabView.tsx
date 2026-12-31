@@ -318,6 +318,8 @@ export default memo(forwardRef<SmartListsTabViewRef, {
                       <TrackThumb
                         picUrl={item.musicInfo.meta?.picUrl}
                         filePath={item.musicInfo.source === 'local' ? item.musicInfo.meta?.filePath : undefined}
+                        musicInfo={item.musicInfo}
+                        listId={item.listId}
                         name={item.musicInfo.name}
                         size={thumbSize}
                         radius={thumbRadius}

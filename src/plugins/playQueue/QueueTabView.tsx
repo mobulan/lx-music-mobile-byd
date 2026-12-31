@@ -201,6 +201,8 @@ const QueueTrackRow = memo(({
           <TrackThumb
             picUrl={info.meta?.picUrl}
             filePath={info.source === 'local' ? info.meta?.filePath : undefined}
+            musicInfo={info}
+            listId={row.item.listId}
             name={info.name}
             size={thumbSize}
             radius={thumbRadius}

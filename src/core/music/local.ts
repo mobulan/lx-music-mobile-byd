@@ -18,6 +18,7 @@ import {
   getCachedLocalAudioPath,
   getCachedLocalFilePic,
   getCachedLyricSync,
+  getCachedPicSync,
   hasCachedLocalFilePic,
   setCachedLocalAudioPath,
   setCachedLocalFilePic,
@@ -122,35 +123,49 @@ export const getPicUrl = async({ musicInfo, listId, isRefresh, skipFilePic, onTo
   onToggleSource?: (musicInfo?: LX.Music.MusicInfoOnline) => void
 }): Promise<string> => {
   if (!isRefresh && !skipFilePic) {
+    const hotPic = getCachedPicSync(musicInfo)
+    if (hotPic) return hotPic
+
     const filePath = musicInfo.meta.filePath
     if (filePath && hasCachedLocalFilePic(filePath)) {
       const cached = getCachedLocalFilePic(filePath)
       if (cached) return cached
     } else if (filePath) {
-      let pic = await readPic(filePath).catch(() => null)
+      let readOk = false
+      let pic: string | null = null
+      try {
+        pic = await readPic(filePath)
+        readOk = true
+      } catch {}
       if (pic) {
         if (pic.startsWith('/')) pic = `file://${pic}`
         setCachedPic(musicInfo, pic)
         return pic
       }
-      setCachedLocalFilePic(filePath, '')
+      // Only cache empty result when readPic succeeded cleanly (do not poison cache on transient I/O errors)
+      if (readOk) setCachedLocalFilePic(filePath, '')
     }
 
     if (musicInfo.meta.picUrl) return musicInfo.meta.picUrl
   }
 
   try {
-    return await getOnlineOtherSourcePicByLocal(musicInfo).then(({ url }) => {
+    const { url } = await getOnlineOtherSourcePicByLocal(musicInfo)
+    if (url) {
+      setCachedPic(musicInfo, url)
+      musicInfo.meta.picUrl = url
+      if (listId) void updateListMusics([{ id: listId, musicInfo }])
       return url
-    })
+    }
   } catch {}
 
   onToggleSource()
   return getOtherSourceByLocal(musicInfo, async(otherSource) => {
     return getOnlineOtherSourcePicUrl({ musicInfos: [...otherSource], onToggleSource, isRefresh }).then(({ url, musicInfo: targetMusicInfo, isFromCache }) => {
-      if (listId) {
+      if (url) {
+        setCachedPic(musicInfo, url)
         musicInfo.meta.picUrl = url
-        void updateListMusics([{ id: listId, musicInfo }])
+        if (listId) void updateListMusics([{ id: listId, musicInfo }])
       }
 
       return url

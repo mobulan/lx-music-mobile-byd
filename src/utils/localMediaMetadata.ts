@@ -1,4 +1,4 @@
-import { temporaryDirectoryPath, readDir, unlink, extname } from '@/utils/fs'
+import { temporaryDirectoryPath, readDir, unlink, mkdir, extname } from '@/utils/fs'
 import { readPic as _readPic } from 'react-native-local-media-metadata'
 export {
   type MusicMetadata,
@@ -11,7 +11,9 @@ export {
 } from 'react-native-local-media-metadata'
 
 let clearPromise: Promise<void> | null = null
+let ensureDirPromise: Promise<void> | null = null
 const picCachePath = temporaryDirectoryPath + '/local-media-metadata'
+const READ_PIC_TIMEOUT_MS = 6500
 
 export const scanAudioFiles = async(dirPath: string) => {
   const files = await readDir(dirPath)
@@ -22,16 +24,49 @@ export const scanAudioFiles = async(dirPath: string) => {
   }).map(file => file)
 }
 
+export const ensurePicCacheDir = async() => {
+  if (!ensureDirPromise) {
+    ensureDirPromise = mkdir(picCachePath)
+      .then(() => {}, () => {})
+      .finally(() => { ensureDirPromise = null })
+  }
+  await ensureDirPromise
+}
+
 const clearPicCache = async() => {
   if (!clearPromise) {
-    clearPromise = unlink(picCachePath).then(() => {}, () => {})
+    clearPromise = unlink(picCachePath)
+      .then(() => {}, () => {})
+      // Pre-create picCachePath once so concurrent MetadataMedia3.writePic() calls never race on dir.mkdirs()
+      .then(async() => {
+        await ensurePicCacheDir()
+      })
   }
   await clearPromise
 }
 
 export const readPic = async(dirPath: string): Promise<string> => {
   await clearPicCache()
-  return _readPic(dirPath, picCachePath)
+  // Bounded timeout guards against native MetadataMedia3.readPic() hanging when a file has zero Metadata entries
+  return await new Promise<string>((resolve, reject) => {
+    let settled = false
+    const timer = setTimeout(() => {
+      if (settled) return
+      settled = true
+      reject(new Error('readPic timeout'))
+    }, READ_PIC_TIMEOUT_MS)
+    _readPic(dirPath, picCachePath).then((res) => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      resolve(res)
+    }).catch((err) => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      reject(err)
+    })
+  })
 }
 
 // export interface MusicMetadata {

@@ -2,17 +2,34 @@ import { Image } from 'react-native'
 
 type AnyTrack = LX.Music.MusicInfo | LX.Download.ListItem
 
-const MAX_PIC_ID_CACHE = 300
-const MAX_LOCAL_PATH_CACHE = 600
+const MAX_PIC_ID_CACHE = 800
+const MAX_LOCAL_PATH_CACHE = 1200
 const MAX_LOCAL_AUDIO_CACHE = 400
 const MAX_LYRIC_CACHE = 150
-const MAX_PREFETCHED_URIS = 200
+const MAX_PREFETCHED_URIS = 240
 
 const picById = new Map<string, string>()
-const localPathPicCache = new Map<string, string>() // filePath -> 'file://...' or '' (no embedded cover)
+const localPathPicCache = new Map<string, string>() // filePath -> 'file://...' / 'https://...' or '' (confirmed no embedded art)
 const localAudioPathById = new Map<string, string>() // musicId -> verified local audio path
 const lyricById = new Map<string, LX.Player.LyricInfo>()
 const prefetchedUris = new Set<string>()
+
+type PicUpdateListener = (musicId: string | null, filePath: string | null, uri: string) => void
+const picUpdateListeners = new Set<PicUpdateListener>()
+
+export const subscribePicUpdate = (listener: PicUpdateListener): (() => void) => {
+  picUpdateListeners.add(listener)
+  return () => {
+    picUpdateListeners.delete(listener)
+  }
+}
+
+const notifyPicUpdate = (musicId: string | null, filePath: string | null, uri: string) => {
+  if (!uri) return
+  picUpdateListeners.forEach((cb) => {
+    try { cb(musicId, filePath, uri) } catch {}
+  })
+}
 
 const lruSet = <K, V>(map: Map<K, V>, key: K, value: V, limit: number) => {
   if (map.has(key)) map.delete(key)
@@ -66,7 +83,26 @@ export const getCachedLocalFilePic = (filePath: string): string | undefined => l
 export const setCachedLocalFilePic = (filePath: string, rawUri: string) => {
   if (!filePath) return
   const norm = normalizeArtworkUri(rawUri)
+  // Never overwrite an already-resolved valid artwork URI with empty string
+  if (!norm && localPathPicCache.get(filePath)) return
   lruSet(localPathPicCache, filePath, norm, MAX_LOCAL_PATH_CACHE)
+  if (norm) notifyPicUpdate(null, filePath, norm)
+}
+
+export const evictCachedLocalFilePic = (filePath: string | null | undefined, musicId?: string | null) => {
+  if (filePath) localPathPicCache.delete(filePath)
+  if (musicId) picById.delete(musicId)
+}
+
+export const evictCachedPicUri = (badUri: string | null | undefined, musicId?: string | null, filePath?: string | null) => {
+  const norm = normalizeArtworkUri(badUri)
+  if (!norm) return
+  if (musicId && picById.get(musicId) === norm) {
+    picById.delete(musicId)
+  }
+  if (filePath && localPathPicCache.get(filePath) === norm) {
+    localPathPicCache.delete(filePath)
+  }
 }
 
 /**
@@ -97,6 +133,7 @@ export const setCachedPic = (musicInfo: AnyTrack | null | undefined, rawUri: str
     lruSet(localPathPicCache, filePath, norm, MAX_LOCAL_PATH_CACHE)
   }
   prefetchImageUri(norm)
+  notifyPicUpdate(musicInfo.id, filePath, norm)
 }
 
 export const getCachedLyricSync = (musicId: string | null | undefined): LX.Player.LyricInfo | null => {
