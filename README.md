@@ -10,10 +10,16 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Base-LX%20Music%20v1.9.5--beta.0-2563eb" alt="Base Version">
+  <a href="https://github.com/mobulan/lx-music-mobile-byd/releases"><img src="https://img.shields.io/badge/Release-v1.9.5--beta.0-2563eb" alt="Release Version"></a>
   <img src="https://img.shields.io/badge/Platform-BYD%20DiLink%20%2F%20Android-10b981" alt="Platform">
   <img src="https://img.shields.io/badge/ABI-arm64--v8a-6366f1" alt="ABI">
   <img src="https://img.shields.io/badge/License-Apache--2.0-f59e0b" alt="License">
+</p>
+
+<p align="center">
+  <a href="https://github.com/mobulan/lx-music-mobile-byd/releases">下载安装包 (Releases)</a> ·
+  <a href="CHANGELOG_BYD.md">更新日志</a> ·
+  <a href="doc/UPSTREAM_SYNC.md">上游同步与架构指南</a>
 </p>
 
 ---
@@ -65,6 +71,8 @@
 ---
 
 ## 安装与使用指南
+
+前往 **[GitHub Releases](https://github.com/mobulan/lx-music-mobile-byd/releases)** 下载对应版本的 `arm64-v8a` 签名 APK（`LuoXue-Music-BYD-v1.9.5-beta.0-luna-37split-arm64-v8a-signed.apk`）。
 
 ### 安装前注意
 1. 本车机版默认采用 `com.luna.music` 作为分屏白名单包名以同时解锁新版 DiLink **三分屏与七分屏**权限。
@@ -144,6 +152,8 @@ android/app/src/main/java/cn/toside/music/mobile/
 ---
 
 ## 致谢与项目协议
+
+> 后续如何低冲突同步上游新版本？请查看 [上游同步与可维护性指南（doc/UPSTREAM_SYNC.md）](doc/UPSTREAM_SYNC.md) 与 [更新日志（CHANGELOG_BYD.md）](CHANGELOG_BYD.md)。
 
 本项目基于开源项目 **[lyswhut/lx-music-mobile](https://github.com/lyswhut/lx-music-mobile)** 进行二次开发，遵循 **[Apache License 2.0](LICENSE)** 许可证及上游 LX Music 补充协议：
 
